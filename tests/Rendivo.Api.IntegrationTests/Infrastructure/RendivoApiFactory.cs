@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace Rendivo.Api.IntegrationTests.Infrastructure;
 
 /// <summary>Hosts the API in memory against the given SQL Server connection string.</summary>
-public sealed class RendivoApiFactory(string connectionString) : WebApplicationFactory<Program>
+public sealed class RendivoApiFactory(string connectionString, string environment = "Testing")
+    : WebApplicationFactory<Program>
 {
     /// <summary>A connection string that fails fast, for tests that must not reach a database.</summary>
     public const string UnreachableDatabase =
@@ -12,7 +13,7 @@ public sealed class RendivoApiFactory(string connectionString) : WebApplicationF
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Rendivo", connectionString);
     }
 }

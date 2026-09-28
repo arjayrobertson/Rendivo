@@ -70,17 +70,19 @@ Test run summary: Passed!
   ...Rendivo.ArchitectureTests.dll ...         passed
   ...Rendivo.Api.IntegrationTests.dll ...      passed
 
-  total: 10
+  total: 11
   failed: 0
   succeeded: 9
-  skipped: 1
+  skipped: 2
 ```
 
-The one skipped test is expected without Docker. The output names it and gives the reason:
+The two skipped tests are expected without Docker. The output names each one and gives the reason:
 
 ```
 skipped Rendivo.Api.IntegrationTests.Health.ReadinessWithDatabaseTests.Ready_returns_healthy_when_the_database_is_reachable
   SQL Server container could not start (is Docker running?): Docker is either not running or misconfigured. ...
+skipped Rendivo.Api.IntegrationTests.Health.DevelopmentDatabaseCreationTests.Development_startup_creates_a_missing_database_so_ready_becomes_healthy
+  SQL Server container could not start (is Docker running?): ...
 ```
 
 `failed` must be `0`. Any count of *skipped* tests above what's listed here needs a look: every test that skips
@@ -131,21 +133,22 @@ curl.exe -i http://localhost:5005/does-not-exist
 
 Also open http://localhost:5005/scalar and check that the page loads with the Rendivo favicon in the browser tab.
 
-The `503` from `/health/ready` also logs a SQL connection error in the console. That's expected here. Stop the API
-with `Ctrl+C`.
+Without SQL Server, the console also shows errors from `/health/ready`, and a warning every 10 seconds or so:
+`Cannot reach SQL Server to create database Rendivo (attempt N of 12)`. After 12 attempts the API gives up and
+keeps running. Both are expected here. Stop the API with `Ctrl+C`.
 
 ## Step 4: Run the API against SQL Server LocalDB
 
 This checks the readiness endpoint against a real database, which the skipped test would otherwise cover.
 
-**4.1 Start LocalDB and create the database** (once):
+**4.1 Start LocalDB:**
 
 ```powershell
 sqllocaldb start MSSQLLocalDB
-sqlcmd -S "(localdb)\MSSQLLocalDB" -E -b -Q "IF DB_ID('Rendivo') IS NULL CREATE DATABASE Rendivo;"
 ```
 
-The first command prints `LocalDB instance "MSSQLLocalDB" started.` The second prints nothing when it succeeds.
+It prints `LocalDB instance "MSSQLLocalDB" started.` You don't need to create the database: in Development, the API
+creates it at startup if it's missing (until EF Core migrations take over in milestone 1A).
 
 **4.2 Point the API at LocalDB and start it.** The connection string is passed as an environment variable,
 which overrides the Docker one in `appsettings.Development.json` without changing any file:
@@ -170,7 +173,8 @@ The variable only applies to the terminal you set it in, so start the API from t
 curl.exe -i http://localhost:5005/health/ready
 ```
 
-**Expected:** `200`, body `Healthy`, returned quickly and with no SQL error in the API console.
+**Expected:** `200`, body `Healthy`. On the first run, the API console shows `Created database Rendivo` shortly after
+startup, and readiness can return `503` for a few seconds while the database is being created.
 
 Repeat the other checks from [Step 3](#step-3-run-the-api-without-a-database). Their results are the same.
 
@@ -217,8 +221,8 @@ A change that touches the database, the Dockerfile, or `docker-compose.yml` is v
 |---|---|
 | The SQL Server test **fails** instead of being skipped | The `CI` environment variable is set in your terminal, which tells the tests they're in CI, where skipping isn't allowed. Remove it: `Remove-Item Env:CI`. |
 | `Connection string 'Rendivo' is not configured` | The API isn't running as Development. Start it with `dotnet run --project src/Rendivo.Api`, which uses the launch profile. |
-| `/health/ready` is `503` in Step 4 | LocalDB isn't started (`sqllocaldb info MSSQLLocalDB` shows the state), the `Rendivo` database doesn't exist (step 4.1), or the variable was set in a different terminal (`$env:ConnectionStrings__Rendivo` prints it). |
-| `Cannot open database "Rendivo" requested by the login` in the console | Run the `CREATE DATABASE` command in step 4.1. |
+| `/health/ready` is `503` in Step 4 | LocalDB isn't started (`sqllocaldb info MSSQLLocalDB` shows the state), or the variable was set in a different terminal (`$env:ConnectionStrings__Rendivo` prints it). Right after the first start, wait a few seconds while the database is created. |
+| `Cannot open database "Rendivo" requested by the login` in the console | The API isn't running as Development, so it doesn't create the database. Start it with `dotnet run --project src/Rendivo.Api`. |
 | `sqllocaldb` or `sqlcmd` isn't recognized | LocalDB isn't installed. See [Prerequisites](#2-prerequisites), or skip Step 4 and rely on CI. |
 | `NU1507` or restore reaches a source other than nuget.org | `nuget.config` was changed. It must clear inherited sources and list nuget.org only. |
 | `Testing with VSTest target is no longer supported` | Run `dotnet test --solution …` or `--project …` from the repository root, so `global.json` selects Microsoft Testing Platform. |

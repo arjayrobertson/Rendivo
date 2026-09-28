@@ -21,7 +21,7 @@ internal sealed class SqlServerHealthCheck(string connectionString) : IHealthChe
 
             return HealthCheckResult.Healthy();
         }
-        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException or OperationCanceledException)
         {
             return new HealthCheckResult(context.Registration.FailureStatus, "Cannot reach SQL Server.", ex);
         }
