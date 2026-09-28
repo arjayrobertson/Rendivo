@@ -1,6 +1,6 @@
 # Rendivo — Project Planning Thread
 
-![Rendivo](../../wwwroot/img/brand/rendivo-lockup.svg)
+![Rendivo](../../assets/brand/wwwroot/img/brand/rendivo-lockup.svg)
 
 > Exported from a Claude.ai planning conversation on 2026-09-28 and revised the same day in Claude Code
 > after a review of the plan, the brand kit, and the repository.
@@ -19,6 +19,7 @@
 |---|---|
 | 2026-09-28 | Initial export from Claude.ai. |
 | 2026-09-28 | Review in Claude Code: resolved decisions #5 and #12, added decisions #13–#19, fixed the guest-limit locking gap, added pending-booking expiry, added tenant resolution by slug, snapshotted buffer and price on appointments, replaced the phasing with Phase 0–4 and Phase 1 milestones, added the brand kit, and created `docs/specification.md`. |
+| 2026-09-28 | Phase 0 built: brand kit moved to `assets/brand/`, solution scaffolded, Docker Compose and CI added. Added decisions #20–#23. |
 
 ---
 
@@ -57,12 +58,16 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 11 | Error handling | Result pattern for expected business failures; exceptions only for unexpected errors; RFC 7807 Problem Details responses | Decided |
 | 12 | .NET version | **.NET 10 LTS.** .NET 8 support ends on 10 Nov 2026. | Decided 2026-09-28 |
 | 13 | Frontend | None in Phases 0–3. Optional Blazor demo client using the brand kit in Phase 4. | Decided 2026-09-28 |
-| 14 | Brand assets | Brand kit kept in the repo (moving to `assets/brand/` in Phase 0). Used for the README header, API docs page, favicon, and emails. | Decided 2026-09-28 |
+| 14 | Brand assets | Brand kit kept in the repo under `assets/brand/` (moved in Phase 0). Used for the README header, API docs page, favicon, and emails. | Decided 2026-09-28 |
 | 15 | Tenant resolution | `ITenantContext` resolves the tenant from the JWT claim (signed-in users) **or** the route slug `/t/{slug}/…` (public and guest endpoints). A token is issued per tenant; users in several tenants switch with a "switch tenant" endpoint. | Decided 2026-09-28 |
 | 16 | Guest-limit concurrency | A second app lock on `(TenantId, NormalizedEmail, local date)`, always acquired **before** the staff lock to avoid deadlocks. The staff lock alone does not cover two guest bookings with different staff. | Decided 2026-09-28 |
 | 17 | Unverified bookings | Guest bookings carry `PendingExpiresAt` (default 15 minutes). Expired `Pending` bookings are ignored by all overlap and limit checks; no background job is required for correctness. | Decided 2026-09-28 |
 | 18 | Appointment snapshots | `BlockedUntilUtc` (end + buffer) and `PriceAtBooking` are stored on the appointment when it is booked, so editing a service does not change existing bookings. | Decided 2026-09-28 |
 | 19 | Source of truth for behavior | `docs/specification.md` holds every rule, permission, setting, and error code with a stable ID. It is updated in the same change as the code. | Decided 2026-09-28 |
+| 20 | API style | Minimal APIs, grouped by feature. | Decided 2026-09-28 |
+| 21 | Test stack | xUnit v3 on Microsoft Testing Platform, with Shouldly for assertions (FluentAssertions v8 moved to commercial licensing). NetArchTest.Rules for architecture tests. | Decided 2026-09-28 |
+| 22 | Solution and packages | `Rendivo.slnx` solution format; central package management; a repo `nuget.config` that restores from nuget.org only. | Decided 2026-09-28 |
+| 23 | Health checks | `/health/live` runs no checks; `/health/ready` checks SQL Server. | Decided 2026-09-28 |
 
 ---
 
@@ -71,7 +76,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 - **Name:** Rendivo (a play on "rendezvous").
 - **Tagline:** booked for you.
 - **Pitch for README:** *Rendivo — booked for you. A multi-tenant booking platform for small service businesses such as clinics, dental offices, and salons.*
-- **Branding:** teal calendar mark with a checkmark and a coral accent dot. The brand kit is in the repository (`wwwroot/`, `Blazor/`, `Mvc/`, `Maui/`, `Shared/`; moving to `assets/brand/` in Phase 0):
+- **Branding:** teal calendar mark with a checkmark and a coral accent dot. The brand kit is in the repository under `assets/brand/` (`wwwroot/`, `Blazor/`, `Mvc/`, `Maui/`, `Shared/`):
   - SVG logos: logo, lockup (with tagline), mark, app icon, favicon, each with a reversed version.
   - PNG exports for email, app stores, and social.
   - `rendivo.css` with `rv-` prefixed tokens and components; Blazor component, MVC tag helper, MAUI colors.
@@ -277,7 +282,7 @@ tests/
   Rendivo.Domain.UnitTests
   Rendivo.Application.UnitTests
   Rendivo.Api.IntegrationTests   → WebApplicationFactory + Testcontainers (SQL Server)
-  Rendivo.ArchitectureTests      → enforce layer dependency rules (NetArchTest or ArchUnitNET)
+  Rendivo.ArchitectureTests      → enforce layer dependency rules (NetArchTest)
 docs/
   specification.md               → source of truth for rules, permissions, settings, error codes
   planning/                      → this file
@@ -317,7 +322,7 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 
 1. ~~Resolve the open question on guest-limit scope.~~ Done — same business only.
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
-3. Phase 0: repository cleanup, solution scaffold, Docker, CI.
+3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; done when CI passes on GitHub (Docker was not available locally).
 4. Design the detailed Phase 1 database schema and domain model.
 5. Milestones 1A → 1E, updating `docs/specification.md` with each one.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
