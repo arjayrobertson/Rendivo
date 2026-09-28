@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+    Rendivo brand colors for .NET MAUI.
+    Merge into App.xaml:
+      <ResourceDictionary.MergedDictionaries>
+          <ResourceDictionary Source="Resources/Styles/RendivoColors.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    Use: TextColor="{StaticResource RvInk}"  BackgroundColor="{StaticResource RvCoralDeep}"
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <!-- Brand palette -->
+    <Color x:Key="RvTeal">#0F6E6A</Color>
+    <Color x:Key="RvTealDark">#0A4F4C</Color>
+    <Color x:Key="RvCoral">#FF7A59</Color>
+    <Color x:Key="RvCoralDeep">#C4411F</Color>
+    <Color x:Key="RvMint">#DDF1ED</Color>
+    <Color x:Key="RvInk">#12302F</Color>
+    <Color x:Key="RvInkMuted">#3E5E5B</Color>
+    <Color x:Key="RvLinen">#FBF8F3</Color>
+    <Color x:Key="RvLine">#E6DFD3</Color>
+    <Color x:Key="RvDanger">#B42318</Color>
+
+    <SolidColorBrush x:Key="RvTealBrush" Color="{StaticResource RvTeal}" />
+    <SolidColorBrush x:Key="RvCoralDeepBrush" Color="{StaticResource RvCoralDeep}" />
+    <SolidColorBrush x:Key="RvLinenBrush" Color="{StaticResource RvLinen}" />
+
+    <!-- Main call-to-action button: Book, Confirm, Pay -->
+    <Style x:Key="RvActionButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{StaticResource RvCoralDeep}" />
+        <Setter Property="TextColor" Value="White" />
+        <Setter Property="FontAttributes" Value="Bold" />
+        <Setter Property="CornerRadius" Value="22" />
+        <Setter Property="MinimumHeightRequest" Value="44" />
+        <Setter Property="Padding" Value="24,0" />
+    </Style>
+
+    <!-- Standard brand button -->
+    <Style x:Key="RvPrimaryButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{StaticResource RvTeal}" />
+        <Setter Property="TextColor" Value="White" />
+        <Setter Property="FontAttributes" Value="Bold" />
+        <Setter Property="CornerRadius" Value="22" />
+        <Setter Property="MinimumHeightRequest" Value="44" />
+        <Setter Property="Padding" Value="24,0" />
+    </Style>
+</ResourceDictionary>

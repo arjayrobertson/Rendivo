@@ -1,0 +1,358 @@
+# Rendivo — Project Planning Thread
+
+![Rendivo](../../wwwroot/img/brand/rendivo-lockup.svg)
+
+> Exported from a Claude.ai planning conversation on 2026-09-28 and revised the same day in Claude Code
+> after a review of the plan, the brand kit, and the repository.
+> This is a consolidated record of the thread: decisions, requirements, phasing, and open questions.
+> Superseded ideas are kept in the appendices.
+>
+> **This file records *why* and *when*.** The behavior of the system — rules, conditions, permissions,
+> error codes — is defined in [docs/specification.md](../specification.md), which is the source of truth.
+> If the two disagree, the specification wins and this file should be corrected.
+
+---
+
+## Revision history
+
+| Date | Change |
+|---|---|
+| 2026-09-28 | Initial export from Claude.ai. |
+| 2026-09-28 | Review in Claude Code: resolved decisions #5 and #12, added decisions #13–#19, fixed the guest-limit locking gap, added pending-booking expiry, added tenant resolution by slug, snapshotted buffer and price on appointments, replaced the phasing with Phase 0–4 and Phase 1 milestones, added the brand kit, and created `docs/specification.md`. |
+
+---
+
+## How to use this file with Claude Code
+
+`CLAUDE.md` at the repository root imports this file and the specification, so every session has the context.
+When a decision marked **Open** is resolved, update the Decision Log here and the affected rules in
+`docs/specification.md`.
+
+---
+
+## 1. Context and goal
+
+- **Developer:** mid-level .NET developer with a few APIs built, based in the Philippines.
+- **Goal:** a portfolio project that impresses software product (SaaS) companies.
+- **Target audience:** technical recruiters, technical development managers, and senior developers.
+- **Stack focus:** C#, ASP.NET Core, EF Core, Microsoft SQL Server. The project showcases .NET backend skills; a frontend is optional (Phase 4).
+- **Project type:** Clean Architecture Web API for a multi-tenant booking SaaS.
+
+---
+
+## 2. Decision log
+
+| # | Topic | Decision | Status |
+|---|---|---|---|
+| 1 | Project type | Clean Architecture Web API | Decided |
+| 2 | Business domain | Multi-tenant appointment booking SaaS (employee/HR system considered, see Appendix B) | Decided |
+| 3 | Product name | **Rendivo** — tagline "booked for you." | Decided |
+| 4 | Customer model | Hybrid: guest booking allowed, registration required for multiple bookings on the same day | Decided |
+| 5 | Scope of guest limit | **Same business only (option a).** Cross-business tracking (option b) needs a query across tenants and tracks guests across unrelated businesses; it is documented in the README as a considered alternative. | Decided 2026-09-28 |
+| 6 | Guest identity | Verify guest email with a one-time code before confirming a booking | Decided |
+| 7 | Multi-tenancy | Shared database, `TenantId` column, EF Core global query filters | Decided |
+| 8 | Double-booking prevention | `sp_getapplock` per staff member + tenant-local date, inside the booking transaction, backed by an index on `(TenantId, StaffMemberId, StartUtc)`. `UPDLOCK, HOLDLOCK` remains the fallback. Proven by a 20-parallel-request test. | Recommended, finalize in milestone 1D |
+| 9 | CQRS dispatch | Custom lightweight command/query dispatcher (MediatR moved to commercial licensing in 2025) | Decided |
+| 10 | Object mapping | Manual mapping or Mapster (AutoMapper moved to commercial licensing in 2025) | Decided |
+| 11 | Error handling | Result pattern for expected business failures; exceptions only for unexpected errors; RFC 7807 Problem Details responses | Decided |
+| 12 | .NET version | **.NET 10 LTS.** .NET 8 support ends on 10 Nov 2026. | Decided 2026-09-28 |
+| 13 | Frontend | None in Phases 0–3. Optional Blazor demo client using the brand kit in Phase 4. | Decided 2026-09-28 |
+| 14 | Brand assets | Brand kit kept in the repo (moving to `assets/brand/` in Phase 0). Used for the README header, API docs page, favicon, and emails. | Decided 2026-09-28 |
+| 15 | Tenant resolution | `ITenantContext` resolves the tenant from the JWT claim (signed-in users) **or** the route slug `/t/{slug}/…` (public and guest endpoints). A token is issued per tenant; users in several tenants switch with a "switch tenant" endpoint. | Decided 2026-09-28 |
+| 16 | Guest-limit concurrency | A second app lock on `(TenantId, NormalizedEmail, local date)`, always acquired **before** the staff lock to avoid deadlocks. The staff lock alone does not cover two guest bookings with different staff. | Decided 2026-09-28 |
+| 17 | Unverified bookings | Guest bookings carry `PendingExpiresAt` (default 15 minutes). Expired `Pending` bookings are ignored by all overlap and limit checks; no background job is required for correctness. | Decided 2026-09-28 |
+| 18 | Appointment snapshots | `BlockedUntilUtc` (end + buffer) and `PriceAtBooking` are stored on the appointment when it is booked, so editing a service does not change existing bookings. | Decided 2026-09-28 |
+| 19 | Source of truth for behavior | `docs/specification.md` holds every rule, permission, setting, and error code with a stable ID. It is updated in the same change as the code. | Decided 2026-09-28 |
+
+---
+
+## 3. Product
+
+- **Name:** Rendivo (a play on "rendezvous").
+- **Tagline:** booked for you.
+- **Pitch for README:** *Rendivo — booked for you. A multi-tenant booking platform for small service businesses such as clinics, dental offices, and salons.*
+- **Branding:** teal calendar mark with a checkmark and a coral accent dot. The brand kit is in the repository (`wwwroot/`, `Blazor/`, `Mvc/`, `Maui/`, `Shared/`; moving to `assets/brand/` in Phase 0):
+  - SVG logos: logo, lockup (with tagline), mark, app icon, favicon, each with a reversed version.
+  - PNG exports for email, app stores, and social.
+  - `rendivo.css` with `rv-` prefixed tokens and components; Blazor component, MVC tag helper, MAUI colors.
+  - Colors: teal `#0F6E6A` (brand), coral-deep `#C4411F` (main actions), coral `#FF7A59` (graphics only), mint `#DDF1ED`, ink `#12302F`, linen `#FBF8F3`.
+- **Brand kit fixes to make when it is used (Phase 0 / Phase 4):**
+  - `rendivo.css` also styles `body`, `h1–h3`, and `a`, which contradicts the "nothing collides" claim; scope them or reword the README.
+  - Add badge variants per appointment status and an `aria-invalid` input style.
+  - `BookingDemo.razor` confirms immediately and asks for no email; it must follow the guest flow (email, one-time code, `Pending`) before it is connected to the API.
+  - Save the brand kit README as `assets/brand/README.md`, fixing the contradictory coral guidance.
+- **To do:** check availability of the name (existing apps/trademarks), domain (rendivo.com / .app / .dev), and GitHub organization.
+
+---
+
+## 4. User roles
+
+| Role | Scope | Responsibilities |
+|---|---|---|
+| Owner / Admin | Their business (tenant) | Sets up business, services, staff, working hours, booking policies |
+| Staff | Their own schedule | Manages personal time off, views own appointments, marks Completed / No-Show |
+| Customer | Their own bookings | Views available slots, books, reschedules, cancels (guest or registered) |
+| Platform Admin (optional) | All tenants | Manages and suspends tenants; stored as a flag on `User`, not a tenant membership |
+
+A user can belong to multiple tenants with a different role in each (via `TenantMembership`).
+The full permission matrix is in [docs/specification.md § 3](../specification.md#3-roles-and-permissions).
+
+---
+
+## 5. Phases
+
+Estimates assume 1–2 hours per day (about 10 hours per week).
+
+### Phase 0 — Foundation (week 1)
+
+**Goal:** an empty solution that builds, tests, and runs in CI.
+
+- Clean up the repository: move the brand kit to `assets/brand/`; add `LICENSE` (MIT), `.gitignore`, `.gitattributes`.
+- .NET 10 solution with the projects in section 10.
+- `Directory.Build.props` (nullable enabled, warnings as errors) and `Directory.Packages.props` (central package versions).
+- `docker-compose.yml` with SQL Server and Mailpit.
+- API basics: Serilog, Problem Details, health checks, OpenAPI with Scalar and the Rendivo favicon.
+- Architecture tests.
+- GitHub Actions CI running build and tests (Testcontainers works on Ubuntu runners).
+
+**Done when:** a fresh clone runs with `docker compose up` and CI passes.
+
+### Phase 1 — Core booking MVP (7–9 weeks)
+
+#### 1A — Tenancy and identity (~1.5 weeks)
+- `Tenant`, `User`, `TenantMembership`; platform-admin flag on `User`.
+- JWT per tenant, with a "switch tenant" endpoint.
+- `ITenantContext` from JWT claim or route slug.
+- EF Core global query filters; every tenant-owned index starts with `TenantId`.
+- Minimal onboarding: "register tenant" creates the tenant and its owner.
+- Tenant isolation tests.
+
+#### 1B — Services and schedules (~1 week)
+- `Service`, `StaffMember` (`UserId` nullable), `StaffService`, `WorkingHours`, `ScheduleException`.
+- Tenant time zone stored as an IANA ID.
+- Resource-based authorization: staff manage only their own time off.
+- Shifts that cross midnight are out of scope.
+
+#### 1C — Availability (~1 week)
+- Slot calculation as a pure domain function.
+- Unit tests, including a tenant in a time zone with daylight saving time.
+
+#### 1D — Booking, the showcase feature (~2 weeks)
+- Book, cancel, reschedule; status state machine; late-cancellation flag.
+- `BlockedUntilUtc` and `PriceAtBooking` snapshots.
+- App lock per staff member + local date; supporting index; `RowVersion` for status changes.
+- Test: 20 parallel requests for one slot, exactly one succeeds.
+
+#### 1E — Guest booking (~1.5 weeks)
+- `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
+- `Pending` booking with one-time code; `PendingExpiresAt`.
+- Guest lock on `(TenantId, NormalizedEmail, local date)`, acquired before the staff lock.
+- Reschedule checks the guest limit on the target day.
+- Rate limiting on code sends (per email and per IP).
+- `IEmailSender` sending to Mailpit locally; branded HTML email with the PNG logo and inline styles.
+- Test: parallel guest bookings on the same day with different staff.
+
+**Done when:** tagged `v0.1`, with a README containing the logo, the pitch, a section on the concurrency tests, and local run instructions.
+
+> **Stop here and publish.** A finished Phase 1 is worth more than a half-built Phase 3. If the budget allows, deploy now (for example Azure Container Apps with the Azure SQL free tier) for a live link.
+
+### Phase 2 — Reliability and events (3–4 weeks)
+- Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
+- Reminder emails from events.
+- Cleanup job for expired `Pending` bookings (tidying only; queries already ignore them).
+- Audit trail and appointment status history.
+- No-show tracking per customer.
+- Guest-to-registered account linking ("claim your booking history").
+- OpenTelemetry.
+
+**Done when:** a test shows events are not lost and are retried when the email provider fails.
+
+### Phase 3 — Product polish (3–4 weeks)
+- Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
+- Availability caching with `HybridCache`, invalidated on booking changes.
+- Rate limiting on all public endpoints.
+- Tenant dashboard stats (bookings per day, no-show rate, busiest staff).
+- Azure deployment, if not done after Phase 1.
+
+### Phase 4 (optional) — Blazor demo client
+- Brand kit as a Razor Class Library (`Rendivo.Brand`).
+- `BookingDemo.razor` rebuilt against the real API: email, one-time code, `Pending`, real slots, tenant time zone.
+- Status badge styles.
+
+**Total:** about 14–18 weeks for Phases 0–2. Phases 3–4 are extra.
+
+---
+
+## 6. Domain rules
+
+Summary only. The authoritative, numbered rules are in [docs/specification.md § 6](../specification.md#6-business-rules).
+
+- An appointment must fall within the staff member's working hours and outside any schedule exception.
+- No two active appointments for the same staff member may overlap, **including buffer time**.
+- The staff member must offer the requested service.
+- Tenant booking policies: minimum lead time, maximum booking window, cancellation deadline (late cancellations are flagged).
+- Status state machine: `Pending → Confirmed`, `Confirmed → Completed | NoShow`, `Pending | Confirmed → Cancelled`.
+- All times stored in UTC; working hours in the tenant's local time zone.
+- Buffer and price are snapshotted on the appointment when it is booked.
+- Expired `Pending` bookings are not active.
+
+---
+
+## 7. Guest booking and registration policy
+
+Summary only. The authoritative rules are in [docs/specification.md § 6.7](../specification.md#67-guest-booking-gst).
+
+- A guest is a `Customer` with a verified email and no linked `User`.
+- At most `MaxGuestBookingsPerDay` active bookings per guest per tenant-local calendar day, **at the same business** (decision #5).
+- "Active" = `Confirmed`, or `Pending` that has not expired.
+- Rescheduling is not a new booking, but the limit is checked on the target day.
+- Exceeding the limit returns `Booking.RegistrationRequired`.
+- A booking is `Pending` until the emailed one-time code is verified; it expires after `PendingExpiresAt`.
+- The guest-limit check runs under its own lock on `(TenantId, NormalizedEmail, local date)`, taken before the staff lock (decision #16).
+- On registration, existing `Customer` records with the same verified email are linked to the new `User` (Phase 2).
+
+---
+
+## 8. Key technical decisions
+
+### 8.1 Preventing double-booking
+SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
+
+| Option | Pros | Cons |
+|---|---|---|
+| Fixed slots + unique index on `(StaffId, SlotStartUtc)` | Simple, bulletproof | Inflexible with varying service durations |
+| Transactional overlap check with `UPDLOCK, HOLDLOCK` | Handles variable durations | Must be implemented carefully; needs a supporting index or it locks far more than intended |
+| `sp_getapplock` per staff member + date | Easy to reason about; serializes only that staff member's bookings | Coarser locking |
+
+**Chosen:** `sp_getapplock` (decision #8), keyed on staff member + tenant-local date, plus a separate guest lock (decision #16). Locks are always acquired in the order guest → staff.
+
+### 8.2 Multi-tenancy
+- Shared database with a `TenantId` column on every tenant-owned table.
+- Tenant resolved from the JWT claim or the route slug into `ITenantContext` (decision #15).
+- EF Core global query filters apply `WHERE TenantId = @current` automatically.
+- Every index on tenant-owned tables starts with `TenantId`.
+- Integration tests prove Tenant A can never read Tenant B's data (filters can be bypassed by `IgnoreQueryFilters()` or raw SQL).
+
+### 8.3 Libraries and patterns
+- Custom command/query dispatcher instead of MediatR.
+- Manual mapping or Mapster instead of AutoMapper.
+- FluentValidation for request validation.
+- Serilog for structured logging.
+- Result pattern for business failures, mapped to Problem Details.
+- Resource-based authorization where access depends on the relationship to the record.
+- ASP.NET Core built-in rate limiter; `HybridCache` in Phase 3.
+
+---
+
+## 9. Phase 1 entities
+
+| Entity | Scope | Key fields |
+|---|---|---|
+| Tenant | Platform | Name, Slug, TimeZoneId (IANA), LeadTime, BookingWindow, CancellationDeadline, MaxGuestBookingsPerDay |
+| User | Global (outside tenant scope) | Email (verified), PasswordHash, IsPlatformAdmin |
+| TenantMembership | Tenant | UserId, TenantId, Role |
+| StaffMember | Tenant | UserId (nullable), DisplayName, IsActive |
+| Service | Tenant | Name, Duration, Buffer, Price, IsActive |
+| StaffService | Tenant | StaffMemberId, ServiceId |
+| WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal |
+| ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason |
+| Customer | Tenant | UserId (nullable), Name, Email (normalized), Phone, EmailVerifiedAt, CreatedAt |
+| GuestVerification | Platform (short-lived) | Email, CodeHash, ExpiresAt, Attempts, ConsumedAt |
+| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAt, CancelledAt, IsLateCancellation, RowVersion |
+
+A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
+Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
+
+---
+
+## 10. Solution structure
+
+```
+src/
+  Rendivo.Domain          → entities, value objects, domain events, rules (no dependencies)
+  Rendivo.Application     → commands/queries, validators, interfaces, DTOs
+  Rendivo.Infrastructure  → EF Core, SQL Server, email, background jobs
+  Rendivo.Api             → endpoints, auth, middleware, OpenAPI
+tests/
+  Rendivo.Domain.UnitTests
+  Rendivo.Application.UnitTests
+  Rendivo.Api.IntegrationTests   → WebApplicationFactory + Testcontainers (SQL Server)
+  Rendivo.ArchitectureTests      → enforce layer dependency rules (NetArchTest or ArchUnitNET)
+docs/
+  specification.md               → source of truth for rules, permissions, settings, error codes
+  planning/                      → this file
+assets/
+  brand/                         → brand kit (moved from the repo root in Phase 0)
+```
+
+Dependency rule: Domain ← Application ← Infrastructure / Api. Domain references nothing.
+No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand kit's `.cs` files.
+
+---
+
+## 11. Testing strategy
+
+- **Unit tests:** domain rules, state machine transitions, availability computation (including DST), guest-limit policy.
+- **Integration tests:** real SQL Server via Testcontainers, using `WebApplicationFactory`.
+- **Concurrency tests:** parallel bookings for the same slot; parallel guest bookings on the same day with different staff.
+- **Tenant isolation tests:** Tenant A cannot read or modify Tenant B's data.
+- **Architecture tests:** enforce Clean Architecture layer boundaries.
+- **Traceability:** tests that verify a rule carry its ID, e.g. `[Trait("Rule", "BKG-002")]`, so a rule ID can be searched across the specification, code, and tests.
+
+---
+
+## 12. Tooling and prerequisites
+
+- .NET 10 SDK
+- IDE: Visual Studio 2022/2026, JetBrains Rider, or VS Code with C# Dev Kit
+- SQL Server in Docker (preferred) or SQL Server Developer Edition
+- SSMS or the MSSQL extension for VS Code
+- Docker Desktop
+- Git + GitHub account
+- API testing: Postman, Bruno, or `.http` files
+
+---
+
+## 13. Next steps
+
+1. ~~Resolve the open question on guest-limit scope.~~ Done — same business only.
+2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
+3. Phase 0: repository cleanup, solution scaffold, Docker, CI.
+4. Design the detailed Phase 1 database schema and domain model.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one.
+6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
+
+---
+
+## Appendix A — Portfolio guidance (earlier in the thread)
+
+- **Where it lives:** GitHub is the real portfolio (pin 4–6 best repos, add a profile README). Optionally a simple personal site, e.g. built with Blazor and hosted on GitHub Pages or Azure Static Web Apps.
+- **Quality over quantity:** 2–3 strong, finished projects beat many tutorial clones.
+- **Each README should include:** what it does and why, screenshots or a live demo link, tech stack and key architectural decisions, how to run locally (ideally `docker compose up`), and what you would improve next.
+- **Show modern .NET:** recent LTS, dependency injection, correct async/await, minimal APIs, EF Core migrations, health checks, options pattern, records, pattern matching, nullable reference types.
+- **Observability and DevOps:** Serilog, health checks, OpenTelemetry, Dockerfile, GitHub Actions CI, Azure deployment.
+- **Extra signals:** blog posts, open-source contributions, Microsoft certification such as AZ-204.
+- **Suggested .NET-focused project set:** Clean Architecture API (this project) as the foundation, plus a microservices or worker-service project for depth, plus a Blazor app or NuGet package for range.
+- **README framing tip:** present the project like a product — name, one-line pitch, customer-facing feature list, then the technical architecture.
+
+## Appendix B — Alternatives considered
+
+### Employee service system (HRIS)
+Considered as a multi-tenant HR and payroll platform for Philippine SMEs with four roles: Employee, Manager, HR, Payroll.
+
+- **Strengths:** real SaaS category (e.g. BambooHR, Sprout Solutions), rich workflows (leave accrual, multi-level approvals), relationship-based permissions, separation of duties (HR vs Payroll), local domain knowledge (SSS, PhilHealth, Pag-IBIG, withholding tax, 13th month pay).
+- **Risks:** very large scope; can look like CRUD if workflows aren't the focus; payroll is complex.
+- **Suggested phasing if revisited:** (1) employee records, org structure, leave with two-level approval; (2) attendance, notifications, audit logs; (3) payroll with PH contributions and payslip PDFs.
+- **Why booking SaaS was chosen:** sharper engineering problems (concurrency on shared slots, time zones, availability computation) in a smaller, more finishable scope.
+
+### Other domains
+- **Inventory and sales:** solid second choice (stock reservation concurrency, reporting) but reads as an internal business system unless made multi-tenant.
+- **School enrollment:** tends to read as a school or internal project; less relevant to product companies.
+
+## Appendix C — Superseded ideas
+
+- **.NET 8 LTS** (decision #12): rejected because support ends 10 Nov 2026.
+- **Cross-business guest limit, option (b)** (decision #5): rejected for privacy and because it breaks tenant scoping.
+- **One shared lock for double-booking and the guest limit** (original section 7): the staff lock does not serialize guest bookings with different staff members; replaced by decision #16.
+- **Original phasing** (three phases, Phase 1 at 4–6 weeks): replaced by Phase 0–4 with Phase 1 milestones. Email sending, pending expiry, and code-send rate limiting moved into Phase 1; CI and architecture tests moved into Phase 0.
+- **Logo file `rendivo-logo.png`:** replaced by the brand kit's SVG and PNG files.

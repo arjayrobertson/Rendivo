@@ -1,0 +1,232 @@
+/* ==========================================================================
+   Rendivo brand stylesheet
+   Works in any ASP.NET Core web front end: Blazor (Server, WebAssembly,
+   Web App), MVC, and Razor Pages. Load it after any framework CSS.
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;800&display=swap");
+
+/* --------------------------------------------------------------------------
+   1. Design tokens
+   Change a brand value here and it updates everywhere.
+   -------------------------------------------------------------------------- */
+:root {
+  /* Brand palette */
+  --rv-teal: #0F6E6A;        /* Primary: trust, calm, care */
+  --rv-teal-dark: #0A4F4C;   /* Hover/pressed state for teal */
+  --rv-coral: #FF7A59;       /* Accent: warmth, the "you" dot. Graphics only, not text */
+  --rv-coral-deep: #C4411F;  /* Action: "Book" buttons with white text (5:1 contrast) */
+  --rv-coral-darker: #A33518;/* Hover/pressed state for action buttons */
+  --rv-mint: #DDF1ED;        /* Surfaces, selected states, success badges */
+  --rv-ink: #12302F;         /* Body text, one-color logo */
+  --rv-linen: #FBF8F3;       /* Page background */
+  --rv-white: #FFFFFF;
+
+  /* Supporting neutrals */
+  --rv-ink-muted: #3E5E5B;   /* Secondary text (7:1 on white) */
+  --rv-line: #E6DFD3;        /* Borders and dividers */
+  --rv-danger: #B42318;      /* Errors (not brand coral, so errors never look like buttons) */
+
+  /* Semantic roles: use these in your components */
+  --rv-bg: var(--rv-linen);
+  --rv-surface: var(--rv-white);
+  --rv-text: var(--rv-ink);
+  --rv-text-muted: var(--rv-ink-muted);
+  --rv-brand: var(--rv-teal);
+  --rv-action: var(--rv-coral-deep);
+  --rv-focus: var(--rv-teal);
+
+  /* Typography */
+  --rv-font: "Plus Jakarta Sans", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --rv-text-xs: 0.8125rem;   /* 13px */
+  --rv-text-sm: 0.9375rem;   /* 15px */
+  --rv-text-md: 1.0625rem;   /* 17px, body */
+  --rv-text-lg: 1.375rem;    /* 22px */
+  --rv-text-xl: 1.875rem;    /* 30px */
+  --rv-text-2xl: 2.625rem;   /* 42px */
+
+  /* Spacing (4px base) */
+  --rv-space-1: 0.25rem;
+  --rv-space-2: 0.5rem;
+  --rv-space-3: 0.75rem;
+  --rv-space-4: 1rem;
+  --rv-space-6: 1.5rem;
+  --rv-space-8: 2rem;
+  --rv-space-12: 3rem;
+
+  /* Shape: soft corners echo the rounded calendar tile in the logo */
+  --rv-radius-sm: 8px;
+  --rv-radius-md: 14px;
+  --rv-radius-lg: 22px;
+  --rv-radius-pill: 999px;
+  --rv-shadow: 0 1px 2px rgba(18, 48, 47, 0.06), 0 6px 20px rgba(18, 48, 47, 0.06);
+}
+
+/* --------------------------------------------------------------------------
+   2. Base
+   -------------------------------------------------------------------------- */
+body {
+  margin: 0;
+  background: var(--rv-bg);
+  color: var(--rv-text);
+  font-family: var(--rv-font);
+  font-size: var(--rv-text-md);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  color: var(--rv-text);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0 0 var(--rv-space-3);
+}
+h1 { font-size: var(--rv-text-2xl); }
+h2 { font-size: var(--rv-text-xl); }
+h3 { font-size: var(--rv-text-lg); }
+
+a { color: var(--rv-teal); }
+a:hover { color: var(--rv-teal-dark); }
+
+:focus-visible {
+  outline: 3px solid var(--rv-focus);
+  outline-offset: 2px;
+}
+
+.rv-muted { color: var(--rv-text-muted); }
+
+/* --------------------------------------------------------------------------
+   3. Logo
+   -------------------------------------------------------------------------- */
+.rv-logo { display: block; width: auto; }
+
+/* --------------------------------------------------------------------------
+   4. App header
+   -------------------------------------------------------------------------- */
+.rv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rv-space-4);
+  padding: var(--rv-space-3) var(--rv-space-6);
+  background: var(--rv-surface);
+  border-bottom: 1px solid var(--rv-line);
+}
+
+/* --------------------------------------------------------------------------
+   5. Buttons (44px minimum height for touch)
+   -------------------------------------------------------------------------- */
+.rv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--rv-space-2);
+  min-height: 44px;
+  padding: 0 var(--rv-space-6);
+  border: 2px solid transparent;
+  border-radius: var(--rv-radius-pill);
+  font: 600 var(--rv-text-md)/1 var(--rv-font);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.rv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Main call to action: Book, Confirm, Pay */
+.rv-btn--action { background: var(--rv-action); color: var(--rv-white); }
+.rv-btn--action:hover:not(:disabled) { background: var(--rv-coral-darker); color: var(--rv-white); }
+
+/* Standard brand button */
+.rv-btn--primary { background: var(--rv-teal); color: var(--rv-white); }
+.rv-btn--primary:hover:not(:disabled) { background: var(--rv-teal-dark); color: var(--rv-white); }
+
+/* Secondary: Cancel, Back, Reschedule */
+.rv-btn--ghost { background: transparent; color: var(--rv-teal); border-color: var(--rv-teal); }
+.rv-btn--ghost:hover:not(:disabled) { background: var(--rv-mint); color: var(--rv-teal-dark); }
+
+.rv-btn--block { width: 100%; }
+
+/* --------------------------------------------------------------------------
+   6. Cards
+   -------------------------------------------------------------------------- */
+.rv-card {
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-line);
+  border-radius: var(--rv-radius-lg);
+  padding: var(--rv-space-6);
+  box-shadow: var(--rv-shadow);
+}
+
+/* --------------------------------------------------------------------------
+   7. Selectable options: services, dates, time slots
+   Use a real <button> and set aria-pressed="true" on the selected one.
+   -------------------------------------------------------------------------- */
+.rv-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rv-space-1);
+  min-height: 44px;
+  padding: var(--rv-space-3) var(--rv-space-4);
+  background: var(--rv-surface);
+  color: var(--rv-text);
+  border: 1.5px solid var(--rv-line);
+  border-radius: var(--rv-radius-md);
+  font: 500 var(--rv-text-sm)/1.3 var(--rv-font);
+  text-align: left;
+  cursor: pointer;
+}
+.rv-option:hover { border-color: var(--rv-teal); }
+.rv-option[aria-pressed="true"] {
+  background: var(--rv-mint);
+  border-color: var(--rv-teal);
+  color: var(--rv-teal-dark);
+  font-weight: 600;
+}
+.rv-option:disabled { opacity: 0.45; cursor: not-allowed; text-decoration: line-through; }
+
+.rv-option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--rv-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   8. Form fields
+   -------------------------------------------------------------------------- */
+.rv-field { display: flex; flex-direction: column; gap: var(--rv-space-1); }
+.rv-field label { font-size: var(--rv-text-sm); font-weight: 600; }
+.rv-input {
+  min-height: 44px;
+  padding: 0 var(--rv-space-4);
+  background: var(--rv-surface);
+  color: var(--rv-text);
+  border: 1.5px solid var(--rv-line);
+  border-radius: var(--rv-radius-sm);
+  font: 500 var(--rv-text-md) var(--rv-font);
+}
+.rv-input:focus-visible { border-color: var(--rv-teal); outline-offset: 0; }
+.rv-field-error { color: var(--rv-danger); font-size: var(--rv-text-sm); }
+
+/* --------------------------------------------------------------------------
+   9. Badges
+   -------------------------------------------------------------------------- */
+.rv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rv-space-1);
+  padding: var(--rv-space-1) var(--rv-space-3);
+  background: var(--rv-mint);
+  color: var(--rv-teal-dark);
+  border-radius: var(--rv-radius-pill);
+  font-size: var(--rv-text-xs);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   10. Motion preferences
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

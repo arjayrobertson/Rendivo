@@ -1,0 +1,168 @@
+@page "/booking-demo"
+@using Rendivo.Brand
+@*
+    Sample booking page showing the Rendivo brand in use.
+    Blazor Web App (.NET 8+): uncomment the next line, or enable global interactivity.
+*@
+@* @rendermode InteractiveServer *@
+
+<PageTitle>Book an appointment | Rendivo</PageTitle>
+
+<header class="rv-header">
+    <a href="/" aria-label="Rendivo home"><RendivoLogo Height="36" /></a>
+    <a class="rv-btn rv-btn--ghost" href="#">My bookings</a>
+</header>
+
+<main class="rv-booking">
+    @if (!_confirmed)
+    {
+        <div>
+            <h1>Book an appointment</h1>
+            <p class="rv-muted">[Your clinic name]</p>
+        </div>
+
+        <section class="rv-step" aria-labelledby="step-service">
+            <h2 id="step-service">Choose a service</h2>
+            <div class="rv-service-grid">
+                @foreach (var s in _services)
+                {
+                    <button type="button" class="rv-option"
+                            aria-pressed="@(_service == s ? "true" : "false")"
+                            @onclick="() => _service = s">
+                        <span class="rv-option-title">@s.Name</span>
+                        <span class="rv-muted">@s.Minutes min, @Peso(s.Price)</span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="rv-step" aria-labelledby="step-date">
+            <h2 id="step-date">Pick a date</h2>
+            <div class="rv-option-grid">
+                @foreach (var d in Dates)
+                {
+                    <button type="button" class="rv-option"
+                            aria-pressed="@(_date == d ? "true" : "false")"
+                            @onclick="() => { _date = d; _time = null; }">
+                        <span>@d.ToString("ddd")</span>
+                        <span class="rv-option-title">@d.ToString("MMM d")</span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        @if (_date is not null)
+        {
+            <section class="rv-step" aria-labelledby="step-time">
+                <h2 id="step-time">Pick a time</h2>
+                <div class="rv-option-grid">
+                    @foreach (var t in _times)
+                    {
+                        var taken = _taken.Contains(t);
+                        <button type="button" class="rv-option"
+                                disabled="@taken"
+                                aria-label="@(taken ? $"{t}, already booked" : t)"
+                                aria-pressed="@(_time == t ? "true" : "false")"
+                                @onclick="() => _time = t">
+                            @t
+                        </button>
+                    }
+                </div>
+            </section>
+        }
+
+        <section class="rv-step" aria-labelledby="step-details">
+            <h2 id="step-details">Your details</h2>
+            <div class="rv-fields">
+                <div class="rv-field">
+                    <label for="rv-name">Full name</label>
+                    <input id="rv-name" class="rv-input" autocomplete="name"
+                           @bind="_name" @bind:event="oninput" />
+                </div>
+                <div class="rv-field">
+                    <label for="rv-phone">Mobile number</label>
+                    <input id="rv-phone" class="rv-input" type="tel" autocomplete="tel"
+                           placeholder="09XX XXX XXXX"
+                           @bind="_phone" @bind:event="oninput" />
+                </div>
+            </div>
+        </section>
+
+        <div class="rv-card rv-summary">
+            <div>
+                <p class="rv-summary-line">@(_service?.Name ?? "No service selected")</p>
+                <p class="rv-muted">@WhenText</p>
+            </div>
+            <button type="button" class="rv-btn rv-btn--action" disabled="@(!CanBook)" @onclick="Book">
+                Book appointment
+            </button>
+        </div>
+    }
+    else
+    {
+        <div class="rv-card rv-confirm" role="status">
+            <RendivoLogo Variant="RendivoLogoVariant.Mark" Height="64" />
+            <h1>Booked for you.</h1>
+            <p class="rv-muted">See you on @_date?.ToString("dddd, MMMM d") at @_time, @_name.</p>
+            <dl>
+                <dt>Service</dt><dd>@_service?.Name</dd>
+                <dt>Duration</dt><dd>@_service?.Minutes min</dd>
+                <dt>Price</dt><dd>@Peso(_service?.Price ?? 0)</dd>
+            </dl>
+            <span class="rv-badge">Confirmed</span>
+            <button type="button" class="rv-btn rv-btn--ghost" @onclick="Reset">Book another appointment</button>
+        </div>
+    }
+</main>
+
+@code {
+    private sealed record Service(string Name, int Minutes, decimal Price);
+
+    // Sample data for the demo. Replace with your tenant's services from the API.
+    private readonly List<Service> _services =
+    [
+        new("Check-up and consultation", 30, 800m),
+        new("Dental cleaning", 45, 1500m),
+        new("Tooth filling", 60, 2500m),
+        new("Teeth whitening", 60, 6500m),
+    ];
+
+    private readonly string[] _times =
+        ["9:00 AM", "9:45 AM", "10:30 AM", "11:15 AM", "1:00 PM", "1:45 PM", "2:30 PM", "3:15 PM", "4:00 PM"];
+
+    private readonly HashSet<string> _taken = ["10:30 AM", "1:45 PM"];
+
+    private Service? _service;
+    private DateOnly? _date;
+    private string? _time;
+    private string _name = "";
+    private string _phone = "";
+    private bool _confirmed;
+
+    private static IEnumerable<DateOnly> Dates =>
+        Enumerable.Range(0, 6).Select(i => DateOnly.FromDateTime(DateTime.Today).AddDays(i));
+
+    private bool CanBook =>
+        _service is not null && _date is not null && _time is not null &&
+        !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_phone);
+
+    private string WhenText => (_date, _time) switch
+    {
+        (null, _) => "Pick a date and time",
+        (_, null) => $"{_date:ddd, MMM d}, pick a time",
+        _ => $"{_date:ddd, MMM d} at {_time}",
+    };
+
+    private static string Peso(decimal amount) => "₱" + amount.ToString("#,##0");
+
+    private void Book()
+    {
+        if (CanBook) _confirmed = true;
+    }
+
+    private void Reset()
+    {
+        _service = null; _date = null; _time = null;
+        _name = ""; _phone = ""; _confirmed = false;
+    }
+}

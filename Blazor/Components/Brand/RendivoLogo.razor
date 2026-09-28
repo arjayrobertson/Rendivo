@@ -1,0 +1,47 @@
+@using Rendivo.Brand
+@*
+    Rendivo logo for Blazor.
+
+    Usage:
+      <RendivoLogo />                                         header logo, 40px tall
+      <RendivoLogo Variant="RendivoLogoVariant.Lockup" Height="72" />  with tagline
+      <RendivoLogo Variant="RendivoLogoVariant.Mark" Height="32" />    icon only
+      <RendivoLogo Reversed="true" />                         for teal or dark backgrounds
+*@
+
+<img src="@Src"
+     alt="@AltText"
+     height="@Height"
+     class="rv-logo @Class"
+     style="height:@(Height)px"
+     @attributes="AdditionalAttributes" />
+
+@code {
+    /// <summary>Which logo layout to show.</summary>
+    [Parameter] public RendivoLogoVariant Variant { get; set; } = RendivoLogoVariant.Logo;
+
+    /// <summary>Use the white version on teal or dark backgrounds.</summary>
+    [Parameter] public bool Reversed { get; set; }
+
+    /// <summary>Rendered height in pixels. Width scales automatically.</summary>
+    [Parameter] public int Height { get; set; } = 40;
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private const string BasePath = "img/brand/";
+
+    private string Src => Variant switch
+    {
+        RendivoLogoVariant.Lockup  => BasePath + (Reversed ? "rendivo-lockup-reversed.svg" : "rendivo-lockup.svg"),
+        RendivoLogoVariant.Mark    => BasePath + (Reversed ? "rendivo-mark-reversed.svg" : "rendivo-mark.svg"),
+        RendivoLogoVariant.AppIcon => BasePath + "rendivo-app-icon.svg",
+        _                          => BasePath + (Reversed ? "rendivo-logo-reversed.svg" : "rendivo-logo.svg"),
+    };
+
+    private string AltText => Variant == RendivoLogoVariant.Lockup
+        ? "Rendivo, booked for you."
+        : "Rendivo";
+}

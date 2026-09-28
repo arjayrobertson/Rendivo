@@ -1,0 +1,67 @@
+/* Page layout for the booking demo (Blazor CSS isolation). Brand styles live in wwwroot/css/rendivo.css. */
+.rv-booking {
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: var(--rv-space-8) var(--rv-space-6) var(--rv-space-12);
+    display: flex;
+    flex-direction: column;
+    gap: var(--rv-space-8);
+}
+
+.rv-step h2 {
+    font-size: var(--rv-text-lg);
+    margin-bottom: var(--rv-space-3);
+}
+
+.rv-service-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: var(--rv-space-3);
+}
+
+.rv-option-title {
+    font-weight: 600;
+    font-size: var(--rv-text-md);
+}
+
+.rv-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: var(--rv-space-4);
+}
+
+.rv-summary {
+    position: sticky;
+    bottom: var(--rv-space-4);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--rv-space-4);
+    flex-wrap: wrap;
+}
+
+.rv-summary p { margin: 0; }
+.rv-summary-line { font-weight: 700; }
+
+.rv-confirm {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--rv-space-4);
+    text-align: center;
+    padding: var(--rv-space-12) var(--rv-space-6);
+}
+
+.rv-confirm h1 { margin: 0; }
+.rv-confirm p { margin: 0; }
+
+.rv-confirm dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: var(--rv-space-2) var(--rv-space-6);
+    margin: 0;
+    text-align: left;
+}
+
+.rv-confirm dt { color: var(--rv-text-muted); }
+.rv-confirm dd { margin: 0; font-weight: 600; }
