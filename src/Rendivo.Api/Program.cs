@@ -25,6 +25,11 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
 
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddDevelopmentDatabaseCreation(builder.Configuration);
+}
+
 var app = builder.Build();
 
 app.UseExceptionHandler();

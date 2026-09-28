@@ -20,6 +20,7 @@
 | 2026-09-28 | Initial export from Claude.ai. |
 | 2026-09-28 | Review in Claude Code: resolved decisions #5 and #12, added decisions #13–#19, fixed the guest-limit locking gap, added pending-booking expiry, added tenant resolution by slug, snapshotted buffer and price on appointments, replaced the phasing with Phase 0–4 and Phase 1 milestones, added the brand kit, and created `docs/specification.md`. |
 | 2026-09-28 | Phase 0 built: brand kit moved to `assets/brand/`, solution scaffolded, Docker Compose and CI added. Added decisions #20–#23. |
+| 2026-09-28 | CI's Docker Compose smoke test failed because nothing created the `Rendivo` database. Added decision #24. |
 
 ---
 
@@ -68,6 +69,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 21 | Test stack | xUnit v3 on Microsoft Testing Platform, with Shouldly for assertions (FluentAssertions v8 moved to commercial licensing). NetArchTest.Rules for architecture tests. | Decided 2026-09-28 |
 | 22 | Solution and packages | `Rendivo.slnx` solution format; central package management; a repo `nuget.config` that restores from nuget.org only. | Decided 2026-09-28 |
 | 23 | Health checks | `/health/live` runs no checks; `/health/ready` checks SQL Server. | Decided 2026-09-28 |
+| 24 | Database creation before migrations | In Development, the API creates its database at startup if it is missing, retrying while SQL Server starts and never blocking the API. Replaced by applying EF Core migrations in milestone 1A. Chosen over a compose init container (Docker only) and a server-only readiness check (would not prove the app's database is reachable). | Decided 2026-09-28 |
 
 ---
 

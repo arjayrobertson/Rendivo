@@ -419,5 +419,6 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-09-28 | Phase 0 fix: in Development, the API creates its database at startup if it is missing (until EF Core migrations in 1A), so `/health/ready` is healthy against a fresh SQL Server. No rules, features, settings, or error codes changed status. |
 | 2026-09-28 | Phase 0: API foundation added (Problem Details for errors, `/health/live` and `/health/ready`, OpenAPI with Scalar). No rules, features, settings, or error codes changed status. |
 | 2026-09-28 | Document created from the planning thread. All features and rules are Planned. Open questions Q-01 to Q-11 recorded. |
