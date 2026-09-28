@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-09-28 · **Implemented through:** nothing yet (Phase 0 not started)
+**Last updated:** 2026-09-28 · **Implemented through:** Phase 0 (foundation only; no business rules implemented yet)
 
 ---
 
@@ -419,4 +419,5 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-09-28 | Phase 0: API foundation added (Problem Details for errors, `/health/live` and `/health/ready`, OpenAPI with Scalar). No rules, features, settings, or error codes changed status. |
 | 2026-09-28 | Document created from the planning thread. All features and rules are Planned. Open questions Q-01 to Q-11 recorded. |

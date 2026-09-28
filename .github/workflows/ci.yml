@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore Rendivo.slnx
+
+      - name: Build
+        run: dotnet build Rendivo.slnx --configuration Release --no-restore
+
+      # Integration tests start SQL Server with Testcontainers; Docker is available on ubuntu-latest.
+      - name: Test
+        run: dotnet test --solution Rendivo.slnx --configuration Release --no-build --report-xunit-trx --results-directory ${{ github.workspace }}/TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+
+  compose:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the stack
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      - name: Check the API is ready
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8080/health/ready
+          curl --fail --silent --show-error --output /dev/null http://localhost:8080/scalar
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes

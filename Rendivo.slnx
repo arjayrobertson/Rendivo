@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Rendivo.Api/Rendivo.Api.csproj" />
+    <Project Path="src/Rendivo.Application/Rendivo.Application.csproj" />
+    <Project Path="src/Rendivo.Domain/Rendivo.Domain.csproj" />
+    <Project Path="src/Rendivo.Infrastructure/Rendivo.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Rendivo.Api.IntegrationTests/Rendivo.Api.IntegrationTests.csproj" />
+    <Project Path="tests/Rendivo.Application.UnitTests/Rendivo.Application.UnitTests.csproj" />
+    <Project Path="tests/Rendivo.ArchitectureTests/Rendivo.ArchitectureTests.csproj" />
+    <Project Path="tests/Rendivo.Domain.UnitTests/Rendivo.Domain.UnitTests.csproj" />
+  </Folder>
+</Solution>

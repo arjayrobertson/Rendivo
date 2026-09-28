@@ -4,6 +4,7 @@ Multi-tenant appointment booking API (.NET 10, ASP.NET Core, EF Core, SQL Server
 
 - Behavior (rules, permissions, settings, error codes): @docs/specification.md
 - Plan, phases, and decisions: @docs/planning/rendivo-planning-thread.md
+- Running, testing, and the pre-commit checklist: [CONTRIBUTING.md](CONTRIBUTING.md). Run its § 6 checks before every commit.
 
 ## Keeping the specification current
 
