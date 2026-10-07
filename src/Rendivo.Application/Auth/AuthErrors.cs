@@ -18,4 +18,8 @@ public static class AuthErrors
     /// <summary>The role allows the action, but not on this record (AUTH-005).</summary>
     public static readonly Error Forbidden = Error.Forbidden(
         "Auth.Forbidden", "You don't have permission to do that.");
+
+    /// <summary>The token names another business than the one in the URL (AUTH-010).</summary>
+    public static readonly Error WrongTenant = Error.Forbidden(
+        "Auth.WrongTenant", "You're signed in to another business. Switch to this one to continue.");
 }

@@ -141,6 +141,16 @@ Owners book with **POST /appointments**, giving a `startUtc` from availability a
 then **POST /appointments/{id}/reschedule**, **/cancel**, **/complete**, or **/no-show**. Send the appointment's
 `version` with a change to make it fail if someone else changed the appointment first.
 
+Guests book with **POST /t/{slug}/appointments**, giving `serviceId`, `staffMemberId`, `startUtc`, and
+`guest` (`name`, `email`, `phone`). The booking is `Pending`, and the code is emailed: open Mailpit, or, without it,
+read the API console, which logs emails it couldn't send in Development. Confirm with
+**POST /t/{slug}/appointments/{id}/verify** and `{"code":"123456"}`; the response and the confirmation email carry the
+manage link's `token`, for **GET /t/{slug}/appointments/{id}?token=…** and its **/cancel** and **/reschedule**.
+
+Customers create an account with **POST /t/{slug}/customers** (`name`, `email`, `password`) and book with
+**POST /t/{slug}/my/appointments**, using the returned token. Until their email is verified, their bookings need the
+emailed code too; **POST /t/{slug}/my/email-verification** and **/confirm** verify it directly.
+
 To act as a staff member, add one with **POST /staff**, create their invitation with
 **POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
 email and password. The response is the staff member's session.

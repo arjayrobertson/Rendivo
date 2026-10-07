@@ -41,6 +41,9 @@ public sealed class EndpointAccessTests : IAsyncDisposable
     [InlineData("/auth/switch-tenant", "POST")]
     [InlineData("/platform/tenants/{slug}/suspend", "POST")]
     [InlineData("/platform/tenants/{slug}/reactivate", "POST")]
+    [InlineData("/t/{slug}/my/appointments", "GET")]
+    [InlineData("/t/{slug}/my/appointments", "POST")]
+    [InlineData("/t/{slug}/my/email-verification", "POST")]
     public void Signed_in_endpoints_are_not_anonymous(string route, string method)
     {
         // A group's empty route ends the pattern with "/", which matches the same requests.

@@ -87,14 +87,56 @@ public class AppointmentTests
         appointment.IsLateReschedule.ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Rule", "GST-002")]
+    [Trait("Rule", "GST-009")]
+    public void A_pending_booking_is_active_until_it_expires()
+    {
+        var pending = BookPending();
+
+        pending.Status.ShouldBe(AppointmentStatus.Pending);
+        pending.PendingExpiresAtUtc.ShouldBe(Now.AddMinutes(15));
+        pending.IsActiveAt(Now.AddMinutes(14)).ShouldBeTrue();
+        pending.IsActiveAt(Now.AddMinutes(15)).ShouldBeFalse();
+        pending.HasExpiredAt(Now.AddMinutes(15)).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Rule", "GST-007")]
+    [Trait("Rule", "GST-009")]
+    public void A_pending_booking_is_confirmed_only_before_it_expires()
+    {
+        var inTime = BookPending();
+        var tooLate = BookPending();
+
+        inTime.Confirm(Now.AddMinutes(14)).IsSuccess.ShouldBeTrue();
+        tooLate.Confirm(Now.AddMinutes(15)).Error.ShouldBe(BookingErrors.PendingExpired);
+        inTime.Confirm(Now.AddMinutes(14)).Error.ShouldBe(AppointmentErrors.InvalidStatusTransition);
+
+        inTime.Status.ShouldBe(AppointmentStatus.Confirmed);
+        inTime.IsActiveAt(Now.AddDays(1)).ShouldBeTrue();
+        tooLate.Status.ShouldBe(AppointmentStatus.Pending);
+    }
+
+    [Fact]
+    [Trait("Rule", "STS-001")]
+    public void A_pending_booking_can_be_cancelled_but_not_completed()
+    {
+        var pending = BookPending();
+
+        pending.Complete(Start).Error.ShouldBe(AppointmentErrors.InvalidStatusTransition);
+        pending.Cancel(Now, Deadline).IsSuccess.ShouldBeTrue();
+        pending.Status.ShouldBe(AppointmentStatus.Cancelled);
+    }
+
     private static Appointment Book() =>
-        Appointment.Book(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Service.Create(Guid.NewGuid(), "Cleaning", TimeSpan.FromMinutes(45), TimeSpan.FromMinutes(15), 1_500m, Now),
-            Guid.NewGuid(),
-            Start,
-            Now);
+        Appointment.Book(Guid.NewGuid(), Guid.NewGuid(), Cleaning(), Guid.NewGuid(), Start, Now);
+
+    private static Appointment BookPending() =>
+        Appointment.BookPending(Guid.NewGuid(), Guid.NewGuid(), Cleaning(), Guid.NewGuid(), Start, Now);
+
+    private static Service Cleaning() =>
+        Service.Create(Guid.NewGuid(), "Cleaning", TimeSpan.FromMinutes(45), TimeSpan.FromMinutes(15), 1_500m, Now);
 }
 
 public class BookingCheckTests

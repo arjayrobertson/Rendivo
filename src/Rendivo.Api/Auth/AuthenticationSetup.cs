@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Rendivo.Application.Abstractions.Authentication;
+using Rendivo.Application.Abstractions.Requests;
 using Rendivo.Domain.Tenants;
 
 namespace Rendivo.Api.Auth;
@@ -25,6 +26,7 @@ internal static class AuthenticationSetup
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+        services.AddScoped<IClientAddress, HttpClientAddress>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
@@ -55,6 +57,10 @@ internal static class AuthenticationSetup
                 .RequireAuthenticatedUser()
                 .RequireClaim(RendivoClaims.TenantId)
                 .RequireRole(nameof(TenantRole.Owner), nameof(TenantRole.Staff)))
+            .AddPolicy(Policies.TenantCustomer, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(RendivoClaims.TenantId)
+                .RequireRole(nameof(TenantRole.Customer)))
             .AddPolicy(Policies.PlatformAdmin, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireClaim(RendivoClaims.PlatformAdmin, "true"));

@@ -5,7 +5,7 @@ namespace Rendivo.Domain.Customers;
 
 /// <summary>
 /// A person who books appointments at one tenant. One record per email per tenant. A guest has no account; a
-/// registered customer is linked to one (from 1E).
+/// registered customer is linked to one (AUTH-012).
 /// </summary>
 public sealed class Customer : Entity, ITenantOwned
 {
@@ -41,10 +41,13 @@ public sealed class Customer : Entity, ITenantOwned
 
     public string? Phone { get; private set; }
 
-    /// <summary>When the customer proved they receive mail at <see cref="Email"/>, or null if they haven't (1E).</summary>
+    /// <summary>When the customer proved they receive mail at <see cref="Email"/>, or null if they haven't (GST-007).</summary>
     public DateTime? EmailVerifiedAtUtc { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
+
+    /// <summary>Has no account. Guest bookings are limited per day (GST-003).</summary>
+    public bool IsGuest => UserId is null;
 
     public static Customer Create(Guid tenantId, string name, EmailAddress email, string? phone, DateTime nowUtc)
     {
@@ -59,4 +62,19 @@ public sealed class Customer : Entity, ITenantOwned
 
         return new Customer(NewId(), tenantId, trimmedName, email, trimmedPhone, nowUtc);
     }
+
+    /// <summary>Links the customer to the account with the same email at this business (AUTH-012).</summary>
+    /// <exception cref="InvalidOperationException">The customer is already linked to another account.</exception>
+    public void LinkAccount(Guid userId)
+    {
+        if (UserId is { } linked && linked != userId)
+        {
+            throw new InvalidOperationException("This customer is linked to another account.");
+        }
+
+        UserId = userId;
+    }
+
+    /// <summary>Records that the customer proved they receive mail at their email. The first time is kept.</summary>
+    public void MarkEmailVerified(DateTime nowUtc) => EmailVerifiedAtUtc ??= nowUtc;
 }

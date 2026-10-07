@@ -7,8 +7,8 @@
 **Rendivo — booked for you.** A multi-tenant booking platform for small service businesses such as clinics,
 dental offices, and salons.
 
-> **Status:** Phase 1 in progress. Milestones 1A–1D are built: tenancy and identity, services and schedules,
-> availability, and booking by owners and staff. Customer and guest self-booking follows in 1E. See the
+> **Status:** Phase 1, the core booking MVP, is built: tenancy and identity, services and schedules, availability,
+> booking by owners and staff, and self-booking by customers and guests. Phase 2 adds reliability and events. See the
 > [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
 
 ## What works today
@@ -26,6 +26,14 @@ dental offices, and salons.
   public lists of a business's services and staff for its booking pages.
 - **Booking** for walk-in and phone customers, **rescheduling**, **cancelling** (late ones flagged), and marking
   appointments **completed** or **no-show**. Staff see their own appointments.
+- **Guest booking** with email verification: the booking holds its time for 15 minutes while the guest enters a
+  six-digit code from a branded email. Guests may hold one booking a day per business by default, then are asked to
+  create an account.
+- **Customer accounts** at a business: customers book for themselves, confirmed straight away once their email is verified,
+  and see, cancel, and reschedule their bookings.
+- **Manage links**: the confirmation email links to the booking, so guests can cancel or reschedule without an account.
+- **Code limits**: codes are hashed, used once, expire in 10 minutes, and stop after 5 wrong tries; at most 3 are sent
+  to an email address and 10 requested from an IP address every 15 minutes.
 
 ### Concurrency, tested
 
@@ -33,6 +41,9 @@ dental offices, and salons.
 - Bookings lock the staff member's local day with SQL Server's `sp_getapplock` inside the booking transaction, and
   every day an appointment touches, so buffers that run past midnight can't slip through.
 - Locks are taken in a fixed order, so reschedules moving appointments in opposite directions never deadlock.
+- A guest's day has its own lock, taken before the staff locks: six simultaneous bookings by one guest with six
+  different staff members stay within the guest limit.
+- Code attempts are taken one at a time and every wrong one is saved, so 20 simultaneous guesses check only five.
 - Changes carry a `rowversion`: a change based on an outdated copy fails instead of overwriting another.
 - A stress run of 300 simultaneous bookings and 40 opposing reschedules found no double booking, deadlock, or error.
 

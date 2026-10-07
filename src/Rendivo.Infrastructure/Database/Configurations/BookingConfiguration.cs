@@ -6,6 +6,7 @@ using Rendivo.Domain.Customers;
 using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
+using Rendivo.Domain.Verification;
 
 namespace Rendivo.Infrastructure.Database.Configurations;
 
@@ -47,6 +48,7 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.HasKey(appointment => appointment.Id).IsClustered(false);
         builder.Property(appointment => appointment.Id).ValueGeneratedNever();
         builder.HasIndex(appointment => new { appointment.TenantId, appointment.StaffMemberId, appointment.StartUtc }).IsClustered();
+        builder.HasAlternateKey(appointment => new { appointment.TenantId, appointment.Id });
 
         builder.HasOne<StaffMember>().WithMany()
             .HasForeignKey(appointment => new { appointment.TenantId, appointment.StaffMemberId })
@@ -65,7 +67,46 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.Property(appointment => appointment.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(appointment => appointment.PriceAtBooking).HasPrecision(10, 2);
         builder.Property(appointment => appointment.RowVersion).IsRowVersion();
+        builder.Property(appointment => appointment.ManageTokenHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
         builder.Ignore(appointment => appointment.Duration);
         builder.Ignore(appointment => appointment.Buffer);
+    }
+}
+
+internal sealed class VerificationCodeConfiguration : IEntityTypeConfiguration<VerificationCode>
+{
+    public void Configure(EntityTypeBuilder<VerificationCode> builder)
+    {
+        builder.ToTable("VerificationCodes");
+        builder.HasKey(code => code.Id);
+        builder.Property(code => code.Id).ValueGeneratedNever();
+
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(code => code.TenantId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Appointment>().WithMany()
+            .HasForeignKey(code => new { code.TenantId, code.AppointmentId })
+            .HasPrincipalKey(appointment => new { appointment.TenantId, appointment.Id })
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(code => code.UserId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property(code => code.Email)
+            .HasConversion(email => email.Value, value => EmailAddress.Create(value))
+            .HasMaxLength(EmailAddress.MaxLength);
+        builder.Property(code => code.CodeHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+        builder.Property(code => code.RequestedFromIp).HasMaxLength(VerificationCode.IpAddressMaxLength).IsUnicode(false);
+        builder.Property(code => code.RowVersion).IsRowVersion();
+
+        // Each code is for a booking or an account, never both.
+        builder.ToTable(table => table.HasCheckConstraint(
+            "CK_VerificationCodes_Subject",
+            "([AppointmentId] IS NOT NULL AND [UserId] IS NULL) OR ([AppointmentId] IS NULL AND [UserId] IS NOT NULL)"));
+
+        builder.HasIndex(code => new { code.TenantId, code.AppointmentId, code.CreatedAtUtc });
+
+        // Across businesses: account codes are found by account, which isn't tenant-owned, and the send limits count
+        // codes from every business (GST-010).
+        builder.HasIndex(code => new { code.UserId, code.CreatedAtUtc }).HasFilter("[UserId] IS NOT NULL");
+        builder.HasIndex(code => new { code.Email, code.CreatedAtUtc });
+        builder.HasIndex(code => new { code.RequestedFromIp, code.CreatedAtUtc }).HasFilter("[RequestedFromIp] IS NOT NULL");
     }
 }

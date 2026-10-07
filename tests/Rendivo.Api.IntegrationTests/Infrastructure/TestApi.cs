@@ -61,9 +61,15 @@ internal static class TestApi
         HttpMethod method,
         string path,
         object? body = null,
-        string? token = null)
+        string? token = null,
+        string? clientIp = null)
     {
         var request = new HttpRequestMessage(method, path);
+        if (clientIp is not null)
+        {
+            request.Headers.Add(TestClientAddress.Header, clientIp);
+        }
+
         if (body is not null)
         {
             request.Content = JsonContent.Create(body, options: Json);

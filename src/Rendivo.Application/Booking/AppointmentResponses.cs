@@ -5,6 +5,7 @@ namespace Rendivo.Application.Booking;
 
 /// <param name="BlockedUntilUtc">When the staff member is free again, after the buffer.</param>
 /// <param name="PriceAtBooking">In PHP, as it was when booked.</param>
+/// <param name="PendingExpiresAtUtc">For a <c>Pending</c> booking, when it stops holding its time unless its email is verified.</param>
 /// <param name="Version">Send it back with a change, so the change fails if someone else changed the appointment first.</param>
 public sealed record AppointmentResponse(
     Guid Id,
@@ -16,6 +17,7 @@ public sealed record AppointmentResponse(
     DateTime BlockedUntilUtc,
     decimal PriceAtBooking,
     AppointmentStatus Status,
+    DateTime? PendingExpiresAtUtc,
     DateTime? CancelledAtUtc,
     bool IsLateCancellation,
     bool IsLateReschedule,
@@ -31,6 +33,7 @@ public sealed record AppointmentResponse(
         appointment.BlockedUntilUtc,
         appointment.PriceAtBooking,
         appointment.Status,
+        appointment.Status == AppointmentStatus.Pending ? appointment.PendingExpiresAtUtc : null,
         appointment.CancelledAtUtc,
         appointment.IsLateCancellation,
         appointment.IsLateReschedule,

@@ -49,6 +49,12 @@ namespace Rendivo.Infrastructure.Database.Migrations
                     b.Property<bool>("IsLateReschedule")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ManageTokenHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
                     b.Property<DateTime?>("PendingExpiresAtUtc")
                         .HasColumnType("datetime2");
 
@@ -429,6 +435,9 @@ namespace Rendivo.Infrastructure.Database.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("nvarchar(254)");
 
+                    b.Property<DateTime?>("EmailVerifiedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("IsPlatformAdmin")
                         .HasColumnType("bit");
 
@@ -444,6 +453,73 @@ namespace Rendivo.Infrastructure.Database.Migrations
                         .IsUnique();
 
                     b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("Rendivo.Domain.Verification.VerificationCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestedFromIp")
+                        .HasMaxLength(45)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(45)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email", "CreatedAtUtc");
+
+                    b.HasIndex("RequestedFromIp", "CreatedAtUtc")
+                        .HasFilter("[RequestedFromIp] IS NOT NULL");
+
+                    b.HasIndex("UserId", "CreatedAtUtc")
+                        .HasFilter("[UserId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "AppointmentId", "CreatedAtUtc");
+
+                    b.ToTable("VerificationCodes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_VerificationCodes_Subject", "([AppointmentId] IS NOT NULL AND [UserId] IS NULL) OR ([AppointmentId] IS NULL AND [UserId] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Rendivo.Domain.Booking.Appointment", b =>
@@ -569,6 +645,26 @@ namespace Rendivo.Infrastructure.Database.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Rendivo.Domain.Verification.VerificationCode", b =>
+                {
+                    b.HasOne("Rendivo.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Rendivo.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rendivo.Domain.Booking.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AppointmentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Rendivo.Domain.Staff.StaffMember", b =>

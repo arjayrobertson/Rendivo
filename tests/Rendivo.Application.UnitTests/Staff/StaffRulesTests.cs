@@ -1,5 +1,6 @@
 using FluentValidation.TestHelper;
 using Rendivo.Application.Catalog;
+using Rendivo.Application.Common;
 using Rendivo.Application.Staff;
 using Rendivo.Application.UnitTests.Fakes;
 using Rendivo.Domain.Staff;
@@ -45,14 +46,14 @@ public class InvitationCodeTests
     [Trait("Rule", "AUTH-011")]
     public void Codes_are_long_random_and_stored_only_as_a_hash()
     {
-        var (code, hash) = InvitationCodes.Create();
-        var (otherCode, _) = InvitationCodes.Create();
+        var (code, hash) = SecretTokens.Create();
+        var (otherCode, _) = SecretTokens.Create();
 
         code.Length.ShouldBe(43); // 256 bits, base64url
         code.ShouldNotBe(otherCode);
         hash.Length.ShouldBe(64);
         hash.ShouldNotContain(code);
-        InvitationCodes.Hash($" {code} ").ShouldBe(hash);
+        SecretTokens.Hash($" {code} ").ShouldBe(hash);
     }
 }
 

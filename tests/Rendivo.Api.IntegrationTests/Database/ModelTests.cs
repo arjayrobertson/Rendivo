@@ -12,6 +12,9 @@ public class ModelTests
     private static readonly Dictionary<string, string> CrossTenantIndexes = new()
     {
         ["IX_TenantMemberships_UserId"] = "Sign-in finds one user's memberships across tenants (AUTH-003).",
+        ["IX_VerificationCodes_UserId_CreatedAtUtc"] = "Account codes are found by account, which isn't tenant-owned (AUTH-013).",
+        ["IX_VerificationCodes_Email_CreatedAtUtc"] = "The send limit counts codes sent to an email by every business (GST-010).",
+        ["IX_VerificationCodes_RequestedFromIp_CreatedAtUtc"] = "The send limit counts codes requested from an IP address at every business (GST-010).",
     };
 
     [Fact]

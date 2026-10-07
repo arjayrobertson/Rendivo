@@ -25,6 +25,9 @@ public static class Policies
     /// <summary>An owner or staff member of the tenant the token names. Use cases still check which records (AUTH-005).</summary>
     public const string TenantStaff = nameof(TenantStaff);
 
+    /// <summary>A customer of the tenant the token names (AUTH-012).</summary>
+    public const string TenantCustomer = nameof(TenantCustomer);
+
     /// <summary>A Rendivo operator. Grants nothing inside tenants (TEN-005).</summary>
     public const string PlatformAdmin = nameof(PlatformAdmin);
 }

@@ -12,6 +12,7 @@ using Rendivo.Domain.Customers;
 using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
+using Rendivo.Domain.Verification;
 
 namespace Rendivo.Infrastructure.Database;
 
@@ -45,6 +46,8 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
     public DbSet<Customer> Customers => Set<Customer>();
 
     public DbSet<Appointment> Appointments => Set<Appointment>();
+
+    public DbSet<VerificationCode> VerificationCodes => Set<VerificationCode>();
 
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved
     // after this context was created (public routes resolve it from the slug). No tenant matches no rows.

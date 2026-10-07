@@ -1,12 +1,10 @@
-using System.Buffers.Text;
-using System.Security.Cryptography;
-using System.Text;
 using FluentValidation;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Auth;
+using Rendivo.Application.Common;
 using Rendivo.Application.Tenants;
 using Rendivo.Application.Users;
 using Rendivo.Domain.Common;
@@ -26,19 +24,6 @@ public sealed record CreateStaffInvitationCommand(Guid StaffMemberId) : ICommand
 /// <paramref name="Email"/>, creating it if it's new; an existing account needs its password (AUTH-011).
 /// </summary>
 public sealed record AcceptStaffInvitationCommand(string Code, string Email, string Password) : ICommand<SessionResponse>;
-
-/// <summary>Invitation codes: 256 random bits, of which only a SHA-256 hash is stored.</summary>
-internal static class InvitationCodes
-{
-    public static (string Code, string Hash) Create()
-    {
-        var code = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        return (code, Hash(code));
-    }
-
-    // A fast hash is enough: the code is random and long, so it can't be guessed from its hash.
-    public static string Hash(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code.Trim())));
-}
 
 internal sealed class AcceptStaffInvitationCommandValidator : AbstractValidator<AcceptStaffInvitationCommand>
 {
@@ -80,7 +65,7 @@ internal sealed class CreateStaffInvitationCommandHandler(
         }
 
         await invitations.RemoveUnusedAsync(staffMember.Id, cancellationToken);
-        var (code, codeHash) = InvitationCodes.Create();
+        var (code, codeHash) = SecretTokens.Create();
         var invitation = StaffInvitation.Create(
             tenantContext.RequiredTenantId(), staffMember.Id, codeHash, timeProvider.GetUtcNow().UtcDateTime);
         invitations.Add(invitation);
@@ -107,7 +92,7 @@ internal sealed class AcceptStaffInvitationCommandHandler(
         var tenantId = tenantContext.RequiredTenantId();
 
         // Only the business in the URL is searched, so a code from another business isn't found (TEN-005).
-        var invitation = await invitations.GetByCodeHashAsync(InvitationCodes.Hash(command.Code), cancellationToken);
+        var invitation = await invitations.GetByCodeHashAsync(SecretTokens.Hash(command.Code), cancellationToken);
         var staffMember = invitation is not null && invitation.CanBeAcceptedAt(nowUtc)
             ? await staff.GetByIdAsync(invitation.StaffMemberId, cancellationToken)
             : null;

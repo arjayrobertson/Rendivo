@@ -24,6 +24,18 @@ public static class BookingErrors
     public static Error LeadTimeNotMet(TimeSpan leadTime) => Error.RuleViolation(
         "Booking.LeadTimeNotMet", $"Bookings must be made at least {Durations.Describe(leadTime)} ahead.");
 
+    /// <summary>The guest already has the most active bookings a guest may hold on that local date (GST-003, GST-005).</summary>
+    public static readonly Error RegistrationRequired = Error.RuleViolation(
+        "Booking.RegistrationRequired", "Create a free account to make more bookings on this day.");
+
+    /// <summary>The business allows no guest bookings (GST-004).</summary>
+    public static readonly Error GuestBookingDisabled = Error.RuleViolation(
+        "Booking.GuestBookingDisabled", "Please sign in or create an account to book.");
+
+    /// <summary>A pending booking's email wasn't verified before it expired (GST-009).</summary>
+    public static readonly Error PendingExpired = Error.Gone(
+        "Booking.PendingExpired", "This booking expired. Please book again.");
+
     public static Error OutsideBookingWindow(TimeSpan bookingWindow) => Error.RuleViolation(
         "Booking.OutsideBookingWindow", $"Bookings can be made up to {Durations.Describe(bookingWindow)} ahead.");
 }

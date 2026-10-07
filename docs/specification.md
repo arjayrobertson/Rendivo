@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1D (booking by owners and staff)
+**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1E (customer and guest booking): Phase 1 is complete
 
 ---
 
@@ -102,7 +102,8 @@ Guides only describe items with status **Implemented**.
 | Lead time | The minimum time between now and an appointment's start. |
 | Booking window | The furthest ahead an appointment can be booked. |
 | Cancellation deadline | How long before the start a cancellation is still on time. Later cancellations are *late*. |
-| One-time code | A short code emailed to a guest to verify their email before a booking is confirmed. |
+| One-time code | A six-digit code emailed to prove someone receives mail at an address: a guest's, before their booking is confirmed, or an account's. |
+| Manage link | The link in a booking's confirmation email. It carries a secret that lets whoever has it see, cancel, or reschedule that booking without signing in. |
 | Account | A Rendivo user: an email and password. Accounts are global; one account can belong to several tenants. |
 | Membership | An account's role (Owner, Staff, or Customer) in one tenant. |
 | Access token | What a signed-in client sends with each request. It names the account, and at most one tenant with the account's role there. |
@@ -142,12 +143,14 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | View working hours | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View, add, and remove time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View all tenant appointments | ✅ | ❌ | ❌ | ❌ | ❌ |
-| View appointments | ✅ | 🔸 | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
+| View appointments | ✅ | 🔸 | 🔸 once their email is verified | 🔸 via link | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Create a customer account at a business | ❌ | ❌ | — | ✅ | ✅ |
 | Book an appointment for themselves | — | — | ✅ | ✅ within limit | ❌ |
+| Confirm a pending booking with its emailed code | — | — | ✅ | ✅ | ❌ |
 | Book on behalf of a customer | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Reschedule | ✅ | ❌ | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
-| Cancel | ✅ | ❌ | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
+| Reschedule | ✅ | ❌ | 🔸 once their email is verified | 🔸 via link, within limit | ❌ |
+| Cancel | ✅ | ❌ | 🔸 once their email is verified | 🔸 via link | ❌ |
 | Mark Completed / No-show | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | Suspend or reactivate a tenant | ❌ | ❌ | ❌ | ❌ | ✅ |
 
@@ -202,17 +205,19 @@ validation error rather than a 0.
 | F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Implemented | `STS-001`–`STS-004` |
 | **Customer** | | | | | |
 | F-040 | View available slots | Everyone | 1C | Implemented | `AVL-001`–`AVL-006`, `TIME-002`, `TIME-003` |
-| F-041 | Book an appointment | Customer, Guest | 1E | Planned | `BKG-001`–`BKG-009`, `STS-005` |
+| F-041 | Book an appointment for yourself as a signed-in customer | Customer | 1E | Implemented | `BKG-001`–`BKG-009`, `STS-005`, `AUTH-010`, `AUTH-013` |
 | F-048 | Book for a customer, such as a walk-in or a phone booking | Owner | 1D | Implemented | `BKG-001`–`BKG-009` |
-| F-042 | Reschedule an appointment | Owner; customers and guests from 1E | 1D | Implemented | `BKG-011`–`BKG-013` |
-| F-043 | Cancel an appointment | Owner; customers and guests from 1E | 1D | Implemented | `BKG-010`, `STS-001` |
-| F-044 | Book as a guest with email verification | Guest | 1E | Planned | `GST-001`–`GST-010` |
+| F-049 | Create a customer account at a business, and verify its email | Customer | 1E | Implemented | `AUTH-012`, `AUTH-013` |
+| F-042 | Reschedule an appointment | Owner, Customer, Guest | 1D (owners), 1E | Implemented | `BKG-011`–`BKG-013`, `GST-006`, `GST-012` |
+| F-043 | Cancel an appointment | Owner, Customer, Guest | 1D (owners), 1E | Implemented | `BKG-010`, `STS-001`, `GST-012` |
+| F-044 | Book as a guest with email verification | Guest | 1E | Implemented | `GST-001`–`GST-010`, `GST-012` |
 | F-045 | Link guest bookings to a new account | Customer | 2 | Planned | `GST-011` |
 | F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
 | F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
-| F-050 | Verification code email | Guest | 1E | Planned | `NTF-001` |
+| F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-005` |
 | F-051 | Reminder emails | Customer, Guest | 2 | Planned | `NTF-002` |
+| F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-004`, `GST-012` |
 
 ---
 
@@ -242,8 +247,10 @@ validation error rather than a 0.
 | AUTH-007 | Signing in needs the account's email and password. A failed attempt doesn't reveal whether the email has an account: the error is the same, and the same password-checking work is done. | 1A | Implemented |
 | AUTH-008 | Signed-in endpoints need a valid, unexpired access token, sent as `Authorization: Bearer <token>`. Tokens expire after the access token lifetime (§ 9); without a valid one, requests fail with `Auth.Unauthenticated`. | 1A | Implemented |
 | AUTH-009 | A new account's password is 8 to 128 characters, with no other composition rules. Passwords are stored only as salted PBKDF2 hashes. | 1A | Implemented |
-| AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant. | 1E | Planned |
+| AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant; another tenant's token gets `Auth.WrongTenant`. Public endpoints there ignore any token, so a signed-in user can browse other businesses. | 1E | Implemented |
 | AUTH-011 | A staff member gets an account through an owner's invitation: a one-time code, valid for 7 days, that a newer code replaces. It is used at the business's `/t/{slug}/…` address and links the staff member to the account with the given email, creating it if it's new; an existing account needs its password. An account is at most one staff member per business, and an owner who also works as staff keeps the Owner role. | 1B | Implemented |
+| AUTH-012 | A customer gets an account at a business on its pages (`/t/{slug}/customers`): a new account, or an existing one with its password, as in `TEN-001`. It adds a Customer membership, and the business's customer with that email, if any, becomes the account's. An account that already has a role at the business can't also register as its customer (`Customer.AlreadyRegistered`). | 1E | Implemented |
+| AUTH-013 | An account's email is verified with a one-time code (`GST-008`), sent on request or with a booking: confirming a booking's code also verifies the account's email. Until it's verified, a customer's bookings are `Pending` until their code is entered (`STS-005`), and the customer can't see, cancel, or reschedule bookings through the account (`Customer.EmailNotVerified`), since the business's earlier bookings for that email may not be theirs. | 1E | Implemented |
 
 ### 6.3 Services and staff (SVC)
 
@@ -302,17 +309,18 @@ validation error rather than a 0.
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| GST-001 | A guest books with a name, email, and phone number. The email is normalized (`AUTH-006`). | 1E | Planned |
-| GST-002 | A guest booking is created as `Pending` with `PendingExpiresAt` set (§ 9), and a one-time code is emailed to the guest. | 1E | Planned |
-| GST-003 | A guest may hold at most `MaxGuestBookingsPerDay` active appointments per local date **at the same tenant**. Bookings at other tenants do not count. | 1E | Planned |
-| GST-004 | If `MaxGuestBookingsPerDay` is 0, guest booking is disabled and requests return `Booking.GuestBookingDisabled`. | 1E | Planned |
-| GST-005 | Exceeding the limit returns `Booking.RegistrationRequired`, so the client can prompt the guest to register. | 1E | Planned |
-| GST-006 | Rescheduling is not a new booking, but the limit is checked for the local date the appointment moves to. | 1E | Planned |
-| GST-007 | Entering the correct code before it expires changes the booking to `Confirmed` and sets the customer's `EmailVerifiedAt`. | 1E | Planned |
-| GST-008 | Codes are stored hashed. A code can be used once, expires after the code lifetime (§ 9), and is locked after the maximum number of wrong attempts. | 1E | Planned |
-| GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit. Verifying it afterwards returns `Guest.BookingExpired`. | 1E | Planned |
-| GST-010 | Sending codes is rate-limited per email and per IP address (§ 9). | 1E | Planned |
+| GST-001 | A guest books with a name, email, and phone number. The email is normalized (`AUTH-006`). | 1E | Implemented |
+| GST-002 | A guest booking is created as `Pending` with `PendingExpiresAt` set (§ 9), and a one-time code is emailed to the guest (`NTF-001`). It holds its time like a confirmed booking until it expires. | 1E | Implemented |
+| GST-003 | A guest may hold at most `MaxGuestBookingsPerDay` active appointments per local date **at the same tenant**: those of the business's customer with that email, whoever booked them. Bookings at other tenants do not count. The limit is checked after the booking rules (`BKG-009`). | 1E | Implemented |
+| GST-004 | If `MaxGuestBookingsPerDay` is 0, guest booking is disabled and requests return `Booking.GuestBookingDisabled`. | 1E | Implemented |
+| GST-005 | Exceeding the limit returns `Booking.RegistrationRequired`, so the client can prompt the guest to register. | 1E | Implemented |
+| GST-006 | Rescheduling is not a new booking, but when a guest reschedules through the manage link, the limit is checked for the local date the appointment moves to, not counting the appointment itself. An owner's reschedule isn't limited. | 1E | Implemented |
+| GST-007 | Entering the correct code before it expires changes the booking to `Confirmed` and sets the customer's `EmailVerifiedAtUtc`, and the account's if the customer has one (`AUTH-013`). The confirmation email follows (`NTF-004`). | 1E | Implemented |
+| GST-008 | Codes are stored hashed. A code can be used once, expires after the code lifetime (§ 9), and is locked after the maximum number of wrong attempts; simultaneous attempts are checked one at a time, so each wrong one counts. Only the newest code for a booking or an account works: asking for a new one replaces the old. | 1E | Implemented |
+| GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit. Verifying it, or asking for a new code, afterwards returns `Booking.PendingExpired`. | 1E | Implemented |
+| GST-010 | Sending codes is rate-limited per email address, counting codes sent to it by any business, and per IP address, counting codes requested from it at any business (§ 9). A refused request returns `RateLimited`; a refused booking isn't made. | 1E | Implemented |
 | GST-011 | When a guest registers, customer records at any tenant with the same verified email are linked to the new account, keeping their booking history. | 2 | Planned |
+| GST-012 | A booking confirmed by its code, or a signed-in customer's confirmed booking, gets a manage link (Q-04): its secret is returned once when the booking is confirmed and emailed (`NTF-004`), and only a hash of it is stored. Whoever has the link can see, cancel, and reschedule that booking at that business, without signing in; with a wrong or missing secret the booking isn't found. | 1E | Implemented |
 
 ### 6.8 Appointment status (STS)
 
@@ -322,13 +330,13 @@ validation error rather than a 0.
 | STS-002 | `Completed`, `NoShow`, and `Cancelled` are final. | 1D | Implemented |
 | STS-003 | `Completed` and `NoShow` can only be set once the appointment has started (at or after `StartUtc`). | 1D | Implemented |
 | STS-004 | A status change based on an outdated copy of the appointment fails with `Appointment.ConcurrencyConflict` (`RowVersion`). | 1D | Implemented |
-| STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified (Q-10, Q-12); an owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Planned |
+| STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified, and as `Pending`, like a guest's, when it isn't (Q-10, Q-12); an owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Implemented |
 
 | From | To | Who | Condition |
 |---|---|---|---|
-| Pending | Confirmed | System | Guest enters the correct code in time (`GST-007`) |
-| Pending | Cancelled | Customer, guest (1E), owner | — |
-| Confirmed | Cancelled | Customer, guest (1E), owner | Late if after the deadline (`BKG-010`) |
+| Pending | Confirmed | System | The guest or customer enters the correct code in time (`GST-007`) |
+| Pending | Cancelled | Customer, guest, owner | — |
+| Confirmed | Cancelled | Customer, guest, owner | Late if after the deadline (`BKG-010`) |
 | Confirmed | Completed | Staff (own), owner | Once it has started (`STS-003`) |
 | Confirmed | NoShow | Staff (own), owner | Once it has started (`STS-003`) |
 
@@ -344,9 +352,11 @@ validation error rather than a 0.
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| NTF-001 | The verification email contains the code, its expiry time in the tenant's local time, the booking details, and the Rendivo logo. | 1E | Planned |
+| NTF-001 | The verification email contains the code, its expiry time in the tenant's local time, the booking details (service, staff member, local date and times, price), and the Rendivo logo. An account's code email has no booking details. | 1E | Implemented |
 | NTF-002 | Reminder emails are sent before confirmed appointments; timing to be defined in Phase 2. | 2 | Planned |
 | NTF-003 | From Phase 2, emails are sent through the outbox: a failed send is retried and never lost. | 2 | Planned |
+| NTF-004 | When a guest's or customer's own booking is confirmed, they get a confirmation email with the booking details and its manage link (`GST-012`). Owners' bookings for customers send no email in Phase 1. | 1E | Implemented |
+| NTF-005 | Emails are sent after the change they report is saved. A failed send is logged and doesn't fail or undo the request; the customer can ask for a new code. Until `NTF-003`, a failed send isn't retried. | 1E | Implemented |
 
 ---
 
@@ -357,11 +367,12 @@ These are the promises the system makes when requests happen at the same time. E
 | ID | Guarantee | How | Phase | Status |
 |---|---|---|---|---|
 | CON-001 | Of any number of simultaneous bookings that would overlap for one staff member, at most one succeeds. | App lock on `(TenantId, StaffMemberId, local date)` held for the booking transaction, for every local date the appointment's `[StartUtc, BlockedUntilUtc)` touches, so bookings whose buffer runs past midnight are covered too | 1D | Implemented |
-| CON-002 | Simultaneous guest bookings cannot together exceed `MaxGuestBookingsPerDay`, even with different staff members. | App lock on `(TenantId, NormalizedEmail, local date)` | 1E | Planned |
-| CON-003 | Locks are always acquired in the order guest → staff, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Implemented |
+| CON-002 | Simultaneous guest bookings cannot together exceed `MaxGuestBookingsPerDay`, even with different staff members. | App lock on `(TenantId, NormalizedEmail, local date)`, held for the booking transaction | 1E | Implemented |
+| CON-003 | Locks are always acquired in the order guest → staff → code sends, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Implemented |
 | CON-004 | Two conflicting status changes on the same appointment cannot both succeed. | `RowVersion` | 1D | Implemented |
 | CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
 | CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
+| CON-007 | Simultaneous requests for codes cannot together exceed the send limits (`GST-010`). | App locks on the email address and on the IP address, held while the codes are counted and the new one saved | 1E | Implemented |
 
 ---
 
@@ -381,6 +392,10 @@ Every error response has a code. An error without a specific code below gets a g
 | `Auth.InvalidCredentials` | 401 | Wrong email or password, when signing in or when registering a business for an existing account | "That email and password don't match an account." | AUTH-007, TEN-001 |
 | `Auth.Unauthenticated` | 401 | No access token, or one that is invalid or expired | "Please sign in to continue." | AUTH-008 |
 | `Auth.NotAMember` | 403 | Signing in or switching to a business the account doesn't belong to | "Your account doesn't have access to this business." | AUTH-003 |
+| `Auth.WrongTenant` | 403 | A signed-in endpoint under `/t/{slug}/…` with a token for another business | "You're signed in to another business. Switch to this one to continue." | AUTH-010 |
+| `Customer.AlreadyRegistered` | 409 | Registering as a customer with an account that already has a role at the business | "This account already belongs to this business. Please sign in instead." | AUTH-012 |
+| `Customer.EmailNotVerified` | 403 | Seeing or changing bookings through an account whose email isn't verified | "Please verify your email address to see and change your bookings." | AUTH-013 |
+| `Customer.EmailAlreadyVerified` | 409 | Asking to verify an email that is already verified | "Your email address is already verified." | AUTH-013 |
 | `Auth.Forbidden` | 403 | Signed in, but the role isn't allowed to do this (§ 3.2), or not on this record | "You don't have permission to do that." | AUTH-005 |
 | `Service.NotFound` | 404 | Unknown service, or another business's | "We couldn't find this service." | TEN-005 |
 | `Staff.NotFound` | 404 | Unknown staff member, or another business's | "We couldn't find this staff member." | TEN-005 |
@@ -402,11 +417,11 @@ Every error response has a code. An error without a specific code below gets a g
 | `Appointment.ConcurrencyConflict` | 409 | Changed by someone else meanwhile: the request's `version` is out of date, or a simultaneous change won | "This appointment was just updated. Please reload." | STS-004 |
 | `Service.HasUpcomingAppointments` | 409 | Deactivating a service with active appointments still to come | "This service has upcoming appointments. Reschedule or cancel them first." | SVC-008 |
 | `Staff.HasUpcomingAppointments` | 409 | Deactivating a staff member with active appointments still to come | "This staff member has upcoming appointments. Reschedule or cancel them first." | SVC-008 |
-| `Guest.CodeInvalid` | 422 | Wrong code | "That code isn't right. Please try again." | GST-008 |
-| `Guest.CodeExpired` | 422 | Code past its lifetime | "That code has expired. We can send a new one." | GST-008 |
-| `Guest.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
-| `Guest.BookingExpired` | 410 | Pending booking expired before verification | "This booking expired. Please book again." | GST-009 |
-| `RateLimited` | 429 | Too many requests | "Please wait a moment and try again." | GST-010 |
+| `Verification.CodeInvalid` | 422 | Wrong code, a code that was already used or replaced, or no code | "That code isn't right. Please try again." | GST-008 |
+| `Verification.CodeExpired` | 422 | Code past its lifetime | "That code has expired. We can send a new one." | GST-008 |
+| `Verification.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
+| `Booking.PendingExpired` | 410 | Pending booking expired before verification | "This booking expired. Please book again." | GST-009 |
+| `RateLimited` | 429 | Too many requests, such as too many codes sent to an email or requested from an IP address | "Please wait a moment and try again." | GST-010, CON-007 |
 | `Validation` | 400 | Request fails validation; field errors in `errors`, keyed by the request's JSON field names | Field-specific | — |
 | `BadRequest` | 400 | The request can't be read, for example invalid JSON | "Something went wrong with that request. Please try again." | — |
 | `Conflict` | 409 | A simultaneous request changed the same data first, for example creating the same account. Retrying gets the specific error, if there is one. | "This conflicts with a change that was just made. Please try again." | — |
@@ -424,12 +439,13 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Access token lifetime | 60 minutes | 1A | AUTH-008 |
 | Password length | 8 to 128 characters | 1A | AUTH-009 |
 | Staff invitation lifetime | 7 days | 1B | AUTH-011 |
-| Pending booking lifetime (`PendingExpiresAt`) | 15 minutes (proposed) | 1E | GST-002, GST-009 |
-| One-time code length | 6 digits (proposed) | 1E | GST-008 |
-| One-time code lifetime | 10 minutes, and no longer than the pending lifetime (proposed) | 1E | GST-008 |
-| Wrong code attempts before lock | 5 (proposed) | 1E | GST-008 |
-| Code sends per email | 3 per 15 minutes (proposed) | 1E | GST-010 |
-| Code sends per IP address | 10 per 15 minutes (proposed) | 1E | GST-010 |
+| Pending booking lifetime (`PendingExpiresAt`) | 15 minutes | 1E | GST-002, GST-009 |
+| One-time code length | 6 digits | 1E | GST-008 |
+| One-time code lifetime | 10 minutes. A code sent late in a booking's pending lifetime can outlive it; the booking still expires (`GST-009`). | 1E | GST-008 |
+| Wrong code attempts before lock | 5 | 1E | GST-008 |
+| Code sends per email | 3 per 15 minutes, by any business | 1E | GST-010 |
+| Code sends per IP address | 10 per 15 minutes, at any business | 1E | GST-010 |
+| Manage link secret | 256 random bits, stored as a SHA-256 hash; it doesn't expire | 1E | GST-012 |
 | Currency | PHP | 1B | SVC-001 |
 
 ---
@@ -448,7 +464,10 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 - Changing a tenant's slug after registration (Phase 1).
 - Deleting services or staff members; they are deactivated instead (`SVC-004`).
 - Removing a staff member's account link, or a membership, through the API.
-- Verifying an account's email address (Q-12).
+- Emails to customers for owners' bookings (`NTF-004`), and retrying failed emails (until `NTF-003` in Phase 2).
+- Revoking or renewing a manage link (`GST-012`). It works as long as the booking exists.
+- Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
+  request seems to come from the proxy.
 - Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
 
 ---
@@ -462,16 +481,16 @@ Each question names the milestone where it must be answered. When resolved, reco
 | Q-01 | What is the slot interval, and is it set per tenant or per service? | Per tenant, default 15 minutes | 1C | Resolved as proposed: per tenant, 15 minutes by default, 5 to 120 minutes (§ 4) |
 | Q-02 | May buffer time extend past the end of working hours? | Yes; only the service itself must fit | 1C | Resolved as proposed (`AVL-002`) |
 | Q-03 | Does the cancellation deadline also restrict rescheduling? | Allowed but flagged late, like cancellation | 1D | Resolved as proposed (`BKG-013`) |
-| Q-04 | How do guests, who have no login, view, reschedule, or cancel a booking? | A signed link in the confirmation email | 1E | Open |
+| Q-04 | How do guests, who have no login, view, reschedule, or cancel a booking? | A signed link in the confirmation email | 1E | Resolved as proposed, with a random secret stored as a hash rather than a signature, so it can be checked against the booking (`GST-012`) |
 | Q-05 | Can staff cancel or reschedule their own appointments, or only owners? | Owners only in Phase 1 | 1D | Resolved as proposed (§ 3.2) |
 | Q-06 | Can owners or staff book on behalf of a customer (walk-ins, phone bookings)? | Owners yes, without email verification; staff no | 1D | Resolved as proposed (§ 3.2, F-048) |
 | Q-07 | Can staff edit their own working hours, or only time off? | Time off only; owners set working hours | 1B | Resolved: staff manage their own time off and read their own working hours; only owners set working hours (§ 3.2, `SCH-001`) |
 | Q-08 | What happens to future appointments when a staff member or service is deactivated? | Deactivation is blocked while future active appointments exist | 1B | Resolved as proposed (`SVC-008`, built with appointments in 1D) |
 | Q-09 | Can Completed or No-show be set before the appointment starts? | No: Completed and No-show only after `StartUtc` | 1D | Resolved as proposed (`STS-003`) |
-| Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Resolved as proposed (`STS-005`, built in 1E) |
+| Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Resolved as proposed (`STS-005`, built in 1E: confirmed once the account's email is verified) |
 | Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
-| Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Resolved as proposed; built in 1E with the guest code mechanism |
-| Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Resolved as proposed; built in 1E |
+| Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Resolved as proposed; built in 1E (`AUTH-013`) |
+| Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Resolved as proposed; built in 1E (`AUTH-012`) |
 
 ---
 
@@ -481,6 +500,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-07 | Milestone 1E implemented, completing Phase 1: F-041 (customers book for themselves), F-042 and F-043 for customers and guests, F-044, F-050, and new F-049 (customer accounts) and F-052 (confirmation email); rules GST-001 to GST-010, STS-005, AUTH-010, NTF-001, CON-002, and new AUTH-012, AUTH-013, GST-012, NTF-004, NTF-005, and CON-007. Q-04 resolved: a manage link with a random secret, stored as a hash. The § 9 values for codes and pending bookings confirmed as proposed. Error codes `Guest.CodeInvalid`, `Guest.CodeExpired`, `Guest.TooManyAttempts`, and `Guest.BookingExpired` renamed to `Verification.CodeInvalid`, `Verification.CodeExpired`, `Verification.TooManyAttempts`, and `Booking.PendingExpired`, since customers with accounts use them too; added `Auth.WrongTenant`, `Customer.AlreadyRegistered`, `Customer.EmailNotVerified`, and `Customer.EmailAlreadyVerified`. Refined: GST-003, GST-006, GST-008, GST-010, CON-003. |
 | 2026-10-07 | Milestone 1D implemented, for owners and staff: F-024, F-031, F-032, F-042 and F-043 (owners), and new F-048 (book for a customer); rules BKG-001 to BKG-013, STS-001 to STS-004, SVC-003, SVC-008, SCH-005, AVL-007, CON-001, CON-003, and CON-004; error codes `Service.HasUpcomingAppointments` and `Staff.HasUpcomingAppointments`. Q-03, Q-05, Q-06, and Q-09 resolved as proposed. Q-10, Q-12, and Q-13 resolved as proposed and moved with customer self-booking to 1E, since they need the email code mechanism: F-041, STS-005, and AUTH-010 are now 1E. Refined: BKG-009 (order of checks), CON-001 (lock every local date an appointment touches). |
 | 2026-10-07 | Milestone 1C implemented: F-040 and new F-047 (public lists of services and staff); rules AVL-001 to AVL-006, SVC-002, SVC-006, SVC-007, SCH-004, TIME-002, and TIME-003. Q-01 resolved (`SlotInterval` per tenant: 15 minutes by default, 5 to 120) and Q-02 resolved (the buffer may extend past working hours) as proposed. Refined: AVL-001 (which errors), AVL-004 (local time), TIME-003 (ranges ending in skipped time). AVL-007 moved to 1D, since it concerns booking. `Booking.ServiceNotOffered` also applies to availability. |
 | 2026-10-07 | Milestone 1B implemented: F-021, F-022, F-023, F-030, and new F-026 (staff invitations); rules SVC-001, SVC-004, SVC-005, SCH-001 to SCH-003, AUTH-005, new AUTH-011, and new CON-006; error codes `Service.NotFound`, `Staff.NotFound`, `TimeOff.NotFound`, `Staff.InvitationInvalid`, `Staff.AlreadyHasAccount`, `Staff.AccountInUse`; § 9 staff invitation lifetime; currency PHP confirmed. Refined: SVC-001 (limits), SVC-004 (staff members aren't deleted either), SVC-006 (only the business's own services), SCH-001 (owners set hours), SCH-002 (ranges are half-open). |

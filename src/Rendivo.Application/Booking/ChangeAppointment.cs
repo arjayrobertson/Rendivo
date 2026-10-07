@@ -56,52 +56,81 @@ internal sealed class ChangeAppointmentStatusCommandValidator : AbstractValidato
 internal sealed class RescheduleAppointmentCommandHandler(
     ITenantContext tenantContext,
     ITenantRepository tenants,
-    IServiceRepository services,
-    IStaffMemberRepository staff,
     ICustomerRepository customers,
     IAppointmentRepository appointments,
-    BookingSchedule schedule,
-    IUnitOfWork unitOfWork,
-    TimeProvider timeProvider) : ICommandHandler<RescheduleAppointmentCommand, AppointmentResponse>
+    AppointmentMover mover) : ICommandHandler<RescheduleAppointmentCommand, AppointmentResponse>
 {
     public async Task<Result<AppointmentResponse>> Handle(RescheduleAppointmentCommand command, CancellationToken cancellationToken)
     {
         var tenant = await tenants.GetByIdAsync(tenantContext.RequiredTenantId(), cancellationToken);
         var appointment = await appointments.GetByIdAsync(command.AppointmentId, cancellationToken);
-        if (tenant is null || appointment is null)
+        var customer = appointment is null ? null : await customers.GetByIdAsync(appointment.CustomerId, cancellationToken);
+        if (tenant is null || appointment is null || customer is null)
         {
             return AppointmentErrors.NotFound;
         }
 
+        // An owner's move isn't a guest booking, so the guest limit doesn't apply.
+        return await mover.MoveAsync(
+            tenant, appointment, customer, command.StaffMemberId, command.StartUtc!.Value, command.Version, applyGuestLimit: false, cancellationToken);
+    }
+}
+
+/// <summary>Moves appointments for owners, customers, and guests (BKG-011–BKG-013, GST-006).</summary>
+internal sealed class AppointmentMover(
+    IServiceRepository services,
+    IStaffMemberRepository staff,
+    IAppointmentRepository appointments,
+    BookingSchedule schedule,
+    IUnitOfWork unitOfWork,
+    TimeProvider timeProvider)
+{
+    /// <param name="staffMemberId">Another staff member who offers the service; the current one when null.</param>
+    /// <param name="version">The version the caller saw; the move fails if the appointment changed since (STS-004).</param>
+    /// <param name="applyGuestLimit">Whether the guest limit is checked for the new date (GST-006).</param>
+    public async Task<Result<AppointmentResponse>> MoveAsync(
+        Tenant tenant,
+        Appointment appointment,
+        Customer customer,
+        Guid? staffMemberId,
+        DateTime startUtc,
+        string? version,
+        bool applyGuestLimit,
+        CancellationToken cancellationToken)
+    {
         if (appointment.Status is not (AppointmentStatus.Pending or AppointmentStatus.Confirmed))
         {
             return AppointmentErrors.InvalidStatusTransition;
         }
 
-        var staffMember = await staff.GetByIdAsync(command.StaffMemberId ?? appointment.StaffMemberId, cancellationToken);
+        var staffMember = await staff.GetByIdAsync(staffMemberId ?? appointment.StaffMemberId, cancellationToken);
         var service = await services.GetByIdAsync(appointment.ServiceId, cancellationToken);
         if (staffMember is null)
         {
             return StaffErrors.NotFound;
         }
 
-        if (service is null || !BookAppointmentCommandHandler.Offers(staffMember, service))
+        if (service is null || !BookingTargets.Offers(staffMember, service))
         {
             return BookingErrors.ServiceNotOffered;
         }
 
-        if (BookingValidation.TryDecode(command.Version, out var version))
+        if (BookingValidation.TryDecode(version, out var rowVersion))
         {
-            appointments.ExpectVersion(appointment, version);
+            appointments.ExpectVersion(appointment, rowVersion);
         }
 
-        var startUtc = command.StartUtc!.Value;
         try
         {
             return await unitOfWork.InTransactionAsync<AppointmentResponse>(
                 async transactionToken =>
                 {
-                    // The old days too: the move frees time there (CON-003 orders the locks).
+                    // The guest's new day first (CON-003); then the staff days, old ones too: the move frees time there.
+                    if (applyGuestLimit)
+                    {
+                        await schedule.LockGuestDayAsync(tenant, customer, startUtc, transactionToken);
+                    }
+
                     await schedule.LockAsync(
                         BookingSchedule.DaysOf(tenant, appointment.StaffMemberId, appointment.StartUtc, appointment.BlockedUntilUtc)
                             .Concat(BookingSchedule.DaysOf(tenant, staffMember.Id, startUtc, startUtc + appointment.Duration + appointment.Buffer)),
@@ -115,6 +144,12 @@ internal sealed class RescheduleAppointmentCommandHandler(
                         return Result<AppointmentResponse>.Failure(broken);
                     }
 
+                    if (applyGuestLimit
+                        && await schedule.CheckGuestLimitAsync(tenant, customer.Id, startUtc, appointment.Id, nowUtc, transactionToken) is { } limited)
+                    {
+                        return Result<AppointmentResponse>.Failure(limited);
+                    }
+
                     var moved = appointment.Reschedule(staffMember.Id, startUtc, nowUtc, tenant.BookingPolicy.CancellationDeadline);
                     if (moved.IsFailure)
                     {
@@ -122,7 +157,7 @@ internal sealed class RescheduleAppointmentCommandHandler(
                     }
 
                     await unitOfWork.SaveChangesAsync(transactionToken);
-                    return await AppointmentResults.WithCustomerAsync(appointment, customers, transactionToken);
+                    return AppointmentResponse.From(appointment, customer);
                 },
                 cancellationToken);
         }

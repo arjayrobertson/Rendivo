@@ -34,6 +34,11 @@ public sealed class User : Entity
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    /// <summary>When the user proved they receive mail at <see cref="Email"/>, or null if they haven't (AUTH-013).</summary>
+    public DateTime? EmailVerifiedAtUtc { get; private set; }
+
+    public bool IsEmailVerified => EmailVerifiedAtUtc is not null;
+
     public static User Create(EmailAddress email, string passwordHash, DateTime nowUtc)
     {
         ArgumentException.ThrowIfNullOrEmpty(passwordHash);
@@ -48,4 +53,7 @@ public sealed class User : Entity
 
         PasswordHash = passwordHash;
     }
+
+    /// <summary>Records that the user proved they receive mail at their email (AUTH-013). The first time is kept.</summary>
+    public void MarkEmailVerified(DateTime nowUtc) => EmailVerifiedAtUtc ??= nowUtc;
 }

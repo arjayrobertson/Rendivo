@@ -5,7 +5,7 @@ namespace Rendivo.Domain.Booking;
 
 public enum AppointmentStatus
 {
-    /// <summary>Waiting for the customer to verify their email (1E); not active once it expires (GST-009).</summary>
+    /// <summary>Waiting for the customer to verify their email (GST-002); not active once it expires (GST-009).</summary>
     Pending,
     Confirmed,
     Cancelled,
@@ -16,6 +16,9 @@ public enum AppointmentStatus
 /// <summary>A booking of one service with one staff member for one customer.</summary>
 public sealed class Appointment : Entity, ITenantOwned
 {
+    /// <summary>How long a booking waits for its email to be verified (§ 9, GST-002).</summary>
+    public static readonly TimeSpan PendingLifetime = TimeSpan.FromMinutes(15);
+
     private Appointment(
         Guid id,
         Guid tenantId,
@@ -26,6 +29,7 @@ public sealed class Appointment : Entity, ITenantOwned
         TimeSpan duration,
         TimeSpan buffer,
         decimal price,
+        AppointmentStatus status,
         DateTime createdAtUtc)
         : base(id)
     {
@@ -37,7 +41,8 @@ public sealed class Appointment : Entity, ITenantOwned
         EndUtc = startUtc + duration;
         BlockedUntilUtc = EndUtc + buffer;
         PriceAtBooking = price;
-        Status = AppointmentStatus.Confirmed;
+        Status = status;
+        PendingExpiresAtUtc = status == AppointmentStatus.Pending ? createdAtUtc + PendingLifetime : null;
         CreatedAtUtc = createdAtUtc;
     }
 
@@ -67,7 +72,7 @@ public sealed class Appointment : Entity, ITenantOwned
 
     public AppointmentStatus Status { get; private set; }
 
-    /// <summary>When a <see cref="AppointmentStatus.Pending"/> booking stops being active (GST-002, from 1E).</summary>
+    /// <summary>When a <see cref="AppointmentStatus.Pending"/> booking stops being active (GST-002, GST-009).</summary>
     public DateTime? PendingExpiresAtUtc { get; private set; }
 
     public DateTime? CancelledAtUtc { get; private set; }
@@ -80,6 +85,12 @@ public sealed class Appointment : Entity, ITenantOwned
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// A hash of the secret in the customer's link to view, cancel, or reschedule the booking without signing in
+    /// (GST-012), or null if none was issued. The secret itself isn't stored.
+    /// </summary>
+    public string? ManageTokenHash { get; private set; }
+
     /// <summary>Changes with every save; a change based on an older copy fails (STS-004).</summary>
     public byte[] RowVersion { get; private set; } = [];
 
@@ -89,12 +100,47 @@ public sealed class Appointment : Entity, ITenantOwned
 
     /// <summary>A confirmed booking that keeps the service's duration, buffer, and price as they are now (BKG-008).</summary>
     public static Appointment Book(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
-        new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, nowUtc);
+        new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Confirmed, nowUtc);
+
+    /// <summary>
+    /// A booking that waits <see cref="PendingLifetime"/> for the customer to verify their email (GST-002). It holds
+    /// its time until then (GST-009).
+    /// </summary>
+    public static Appointment BookPending(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
+        new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Pending, nowUtc);
+
+    /// <summary>Pending, but no longer active because its email wasn't verified in time (GST-009).</summary>
+    public bool HasExpiredAt(DateTime nowUtc) => Status == AppointmentStatus.Pending && PendingExpiresAtUtc <= nowUtc;
 
     /// <summary>Confirmed, or pending and not expired. Only active appointments block time and count toward limits.</summary>
     public bool IsActiveAt(DateTime nowUtc) =>
         Status == AppointmentStatus.Confirmed
         || (Status == AppointmentStatus.Pending && PendingExpiresAtUtc > nowUtc);
+
+    /// <summary>Pending to Confirmed, once the customer's email is verified in time (GST-007, GST-009).</summary>
+    public Result Confirm(DateTime nowUtc)
+    {
+        if (HasExpiredAt(nowUtc))
+        {
+            return Result.Failure(BookingErrors.PendingExpired);
+        }
+
+        if (Status != AppointmentStatus.Pending)
+        {
+            return Result.Failure(AppointmentErrors.InvalidStatusTransition);
+        }
+
+        Status = AppointmentStatus.Confirmed;
+        return Result.Success();
+    }
+
+    /// <summary>Stores the hash of the secret in the customer's manage link, replacing any earlier one (GST-012).</summary>
+    public void SetManageTokenHash(string manageTokenHash)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(manageTokenHash);
+
+        ManageTokenHash = manageTokenHash;
+    }
 
     /// <summary>Pending or Confirmed to Cancelled; late inside the cancellation deadline (BKG-010, STS-001).</summary>
     public Result Cancel(DateTime nowUtc, TimeSpan cancellationDeadline)

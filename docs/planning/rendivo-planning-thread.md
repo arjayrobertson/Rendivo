@@ -25,6 +25,7 @@
 | 2026-10-07 | Milestone 1B built: services, staff, working hours, time off, and staff invitations. Added decisions #37–#44; detailed the 1B entities in section 9. |
 | 2026-10-07 | Milestone 1C built: availability, with daylight saving handled, and public lists of services and staff. Added decisions #45–#50. |
 | 2026-10-07 | Milestone 1D built for owners and staff: booking, rescheduling, cancelling, status changes, and the concurrency guarantees. Decision #8 finalized; added decisions #51–#57; customer self-booking moved to 1E. |
+| 2026-10-07 | Milestone 1E built: customer accounts, guest and customer self-booking with email codes, manage links, code send limits, and branded emails. Phase 1 is complete. Added decisions #58–#66. |
 
 ---
 
@@ -107,6 +108,15 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 55 | Optimistic concurrency in the API | Appointment responses include `version`, the base64 `rowversion`. Changes may send it back; if the appointment changed since, the change fails with `Appointment.ConcurrencyConflict`. Without it, simultaneous changes are still caught when saving. | Decided 2026-10-07 |
 | 56 | Order of booking checks | Lead time, booking window, working hours, slot grid, time off, then other appointments (BKG-009): the first broken rule is returned, so clients see the most basic problem first. | Decided 2026-10-07 |
 | 57 | Customers in owner bookings | Owners give the customer's name, email, and phone; the business's customer with that email is reused, or one is added. A customer is unique per business by email, as 1E's guest limit needs. | Decided 2026-10-07 |
+| 58 | One code mechanism (Q-12) | A `VerificationCode` record serves guests' bookings, unverified customers' bookings, and account verification: six digits, a salted SHA-256 hash, 10 minutes, 5 wrong attempts, used once; only the newest code for a booking or account works. Confirming a booking's code also verifies the account's email. Six digits can't be protected by hashing alone, so the short life and the attempt limit protect them. | Decided 2026-10-07 |
+| 59 | Counting wrong attempts | Attempts at one booking's or account's code take an app lock and are saved even when wrong (the transaction commits a failed attempt). Without the lock, simultaneous guesses would each see the same attempt count, and many more than five could be tried. A test sends 20 at once: five are checked. | Decided 2026-10-07 |
+| 60 | Manage links (Q-04) | A random 256-bit secret, returned once when the booking is confirmed and emailed in a link, stored as a SHA-256 hash on the appointment. Chosen over a signed token: it needs no signing key, and it is checked against the booking itself. It doesn't expire in Phase 1. The link points at the API's own endpoint (`Email:ManageAppointmentUrl`) until a client app exists. | Decided 2026-10-07 |
+| 61 | Code send limits | Counted in the database from `VerificationCodes`, across businesses, under app locks on the email address and the IP address, so they hold with several API instances and with simultaneous requests (CON-007). Chosen over ASP.NET Core's rate limiter, which counts per instance and would limit whole endpoints, including bookings by verified customers that send no code. | Decided 2026-10-07 |
+| 62 | Lock order | Guest day, then staff days, then code sends (email, then IP address); each kind in ascending order. Code attempts take their own lock alone. No request takes them in another order, so they can't deadlock (CON-003). | Decided 2026-10-07 |
+| 63 | Customer accounts (Q-13) | `POST /t/{slug}/customers` creates the account or proves an existing one's password and adds a Customer membership. A business's customer is unique by email, so the one with the account's email, perhaps from guest or owner bookings, becomes the account's. Since that history may belong to someone else until the email is verified, the account sees and changes bookings only once it is (AUTH-013). An account with another role at the business can't also be its customer. | Decided 2026-10-07 |
+| 64 | Customer routes | Customers act under `/t/{slug}/my/…` with a token for that business (AUTH-010, checked by the tenant route filter for every signed-in endpoint under `/t/{slug}`); guests act under `/t/{slug}/appointments/…` with the manage link's `token` query parameter. Request logs record the path without the query string. | Decided 2026-10-07 |
+| 65 | Email delivery | MailKit over SMTP (Mailpit locally); without `Email:SmtpHost`, emails are logged instead. The HTML uses inline styles and the brand kit's PNG logo as an inline attachment, with a plain-text copy. Emails go out after the change is saved, and a failure is logged without failing the request (NTF-005) until the Phase 2 outbox. The logo is copied into `src/` because the Docker build context leaves out `assets/`. | Decided 2026-10-07 |
+| 66 | Guest limit details | The limit counts the active appointments of the business's customer with the guest's email on the local date, including ones an owner booked, and is checked after the booking rules. It applies to guest bookings and to guests' own reschedules, not to owners or signed-in customers. | Decided 2026-10-07 |
 
 ---
 
@@ -199,17 +209,18 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 - Customer self-booking, with Q-10, Q-12, and Q-13 answered as proposed, moved to 1E (#51).
 - Built: decisions #51–#57; the 20-request test and a stress run pass.
 
-#### 1E — Customer and guest booking (~2 weeks)
+#### 1E — Customer and guest booking (~2 weeks) — built 2026-10-07
 - Customer accounts at a business (Q-13) with a Customer membership; account email verification with the one-time
   code (Q-12); registered customers' bookings confirmed once verified (STS-005); self-booking under `/t/{slug}/…`
   with AUTH-010; customers and guests cancel and reschedule their own bookings.
-- `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
+- `Customer` (unique `(TenantId, NormalizedEmail)`), `VerificationCode` (#58).
 - `Pending` booking with one-time code; `PendingExpiresAt`.
 - Guest lock on `(TenantId, NormalizedEmail, local date)`, acquired before the staff lock.
 - Reschedule checks the guest limit on the target day.
 - Rate limiting on code sends (per email and per IP).
 - `IEmailSender` sending to Mailpit locally; branded HTML email with the PNG logo and inline styles.
 - Test: parallel guest bookings on the same day with different staff.
+- Built: decisions #58–#66; Q-04 answered with a manage link (#60), and the § 9 values confirmed as proposed.
 
 **Done when:** tagged `v0.1`, with a README containing the logo, the pitch, a section on the concurrency tests, and local run instructions.
 
@@ -308,7 +319,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | Entity | Scope | Key fields |
 |---|---|---|
 | Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay, SlotIntervalMinutes |
-| User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, CreatedAtUtc. Email verification is Q-12. |
+| User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, EmailVerifiedAtUtc (AUTH-013), CreatedAtUtc |
 | TenantMembership | Tenant | TenantId, UserId, Role (Owner, Staff, Customer), CreatedAtUtc. Unique `(TenantId, UserId)`; an index on `UserId` alone serves sign-in, the one deliberate exception to "indexes start with `TenantId`". |
 | StaffMember | Tenant | UserId (nullable; points at the user's membership in the tenant), DisplayName, IsActive, CreatedAtUtc |
 | Service | Tenant | Name, Duration and Buffer (stored as whole minutes), Price (`decimal(10,2)`, PHP), IsActive, CreatedAtUtc |
@@ -317,15 +328,16 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason, CreatedAtUtc |
 | StaffInvitation | Tenant | StaffMemberId, CodeHash (SHA-256, unique per tenant), ExpiresAtUtc, AcceptedAtUtc (concurrency token), CreatedAtUtc |
 | Customer | Tenant | UserId (nullable; points at the user's membership), Name, Email (normalized, unique per tenant), Phone, EmailVerifiedAtUtc, CreatedAtUtc |
-| GuestVerification | Platform (short-lived) | Email, CodeHash, ExpiresAt, Attempts, ConsumedAt |
-| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
+| VerificationCode | Tenant (the business that sent it) | Email, AppointmentId or UserId (exactly one), CodeHash (salted SHA-256), RequestedFromIp, CreatedAtUtc, ExpiresAtUtc, FailedAttempts, ConsumedAtUtc, RowVersion. Indexes on email, IP address, and account don't start with `TenantId`: the send limits count across businesses. |
+| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
 
 Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
 WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
-`SlotInterval`; Customer and Appointment (1D), in `Appointments`. IDs are version 7 GUIDs
+`SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
+verification (1E), in `CustomerBooking`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -385,10 +397,11 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
 3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
 4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A–1D built 2026-10-07. Next is 1E (customer
-   and guest booking, with email codes), which must confirm the § 9 values for codes and pending bookings and answer
-   Q-04 first.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. Built 2026-10-07: Phase 1 is complete.
+   Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
+7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Phase 2 starts with the outbox (NTF-003), which
+   also covers emails that fail today (NTF-005).
 
 ---
 

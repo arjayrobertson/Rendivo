@@ -1,28 +1,31 @@
 using FluentValidation;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
-using Rendivo.Application.Abstractions.Tenancy;
-using Rendivo.Application.Catalog;
-using Rendivo.Application.Staff;
-using Rendivo.Application.Tenants;
 using Rendivo.Domain.Booking;
-using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Customers;
-using Rendivo.Domain.Staff;
-using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
 
 namespace Rendivo.Application.Booking;
 
 /// <summary>
-/// An owner books an appointment for a customer, such as a walk-in or a phone booking (F-041, Q-06). It's
+/// An owner books an appointment for a customer, such as a walk-in or a phone booking (F-048, Q-06). It's
 /// confirmed at once, without email verification. The customer is found by email, or added.
 /// </summary>
 public sealed record BookAppointmentCommand(Guid? ServiceId, Guid? StaffMemberId, DateTime? StartUtc, CustomerDetails? Customer)
     : ICommand<AppointmentResponse>;
 
-public sealed record CustomerDetails(string Name, string Email, string? Phone);
+public sealed record CustomerDetails(string Name, string Email, string? Phone) : IPersonDetails;
+
+/// <summary>Who a booking is for.</summary>
+public interface IPersonDetails
+{
+    string Name { get; }
+
+    string Email { get; }
+
+    string? Phone { get; }
+}
 
 internal sealed class BookAppointmentCommandValidator : AbstractValidator<BookAppointmentCommand>
 {
@@ -34,20 +37,41 @@ internal sealed class BookAppointmentCommandValidator : AbstractValidator<BookAp
         RuleFor(command => command.StaffMemberId).NotNull().WithMessage("Choose a staff member.");
         RuleFor(command => command.StartUtc).ValidStartUtc();
         RuleFor(command => command.Customer).NotNull().WithMessage("Enter the customer's details.");
-        RuleFor(command => command.Customer!).ChildRules(customer =>
-        {
-            customer.RuleLevelCascadeMode = CascadeMode.Stop;
-            customer.RuleFor(details => details.Name)
-                .NotEmpty().WithMessage("Enter the customer's name.")
-                .Must(name => name.Trim().Length <= Domain.Customers.Customer.NameMaxLength)
-                .WithMessage($"Use at most {Domain.Customers.Customer.NameMaxLength} characters.");
-            customer.RuleFor(details => details.Email)
-                .NotEmpty().WithMessage("Enter the customer's email address.")
-                .Must(email => EmailAddress.TryCreate(email, out _)).WithMessage("Enter a valid email address.");
-            customer.RuleFor(details => details.Phone)
-                .MaximumLength(Domain.Customers.Customer.PhoneMaxLength)
-                .WithMessage($"Use at most {Domain.Customers.Customer.PhoneMaxLength} characters.");
-        }).When(command => command.Customer is not null);
+        RuleFor(command => command.Customer!)
+            .SetValidator(new CustomerDetailsValidator())
+            .When(command => command.Customer is not null);
+    }
+}
+
+/// <summary>The details of an owner's customer. The phone number is optional.</summary>
+internal sealed class CustomerDetailsValidator : AbstractValidator<CustomerDetails>
+{
+    public CustomerDetailsValidator() => CustomerDetailsRules.Add(this, "the customer's", phoneRequired: false);
+}
+
+/// <summary>A person's name, email, and phone number (GST-001).</summary>
+internal static class CustomerDetailsRules
+{
+    /// <param name="whose">Whose details the messages ask for, such as "your".</param>
+    public static void Add<T>(AbstractValidator<T> validator, string whose, bool phoneRequired)
+        where T : IPersonDetails
+    {
+        validator.RuleLevelCascadeMode = CascadeMode.Stop;
+
+        validator.RuleFor(details => details.Name)
+            .NotEmpty().WithMessage($"Enter {whose} name.")
+            .Must(name => name.Trim().Length <= Customer.NameMaxLength)
+            .WithMessage($"Use at most {Customer.NameMaxLength} characters.");
+        validator.RuleFor(details => details.Email)
+            .NotEmpty().WithMessage($"Enter {whose} email address.")
+            .Must(email => EmailAddress.TryCreate(email, out _)).WithMessage("Enter a valid email address.");
+        validator.RuleFor(details => details.Phone)
+            .NotEmpty().WithMessage($"Enter {whose} phone number.")
+            .When(_ => phoneRequired);
+        validator.RuleFor(details => details.Phone)
+            .Must(phone => phone!.Trim().Length <= Customer.PhoneMaxLength)
+            .WithMessage($"Use at most {Customer.PhoneMaxLength} characters.")
+            .When(details => details.Phone is not null);
     }
 }
 
@@ -82,10 +106,7 @@ internal static class BookingValidation
 }
 
 internal sealed class BookAppointmentCommandHandler(
-    ITenantContext tenantContext,
-    ITenantRepository tenants,
-    IServiceRepository services,
-    IStaffMemberRepository staff,
+    BookingTargets targets,
     ICustomerRepository customers,
     IAppointmentRepository appointments,
     BookingSchedule schedule,
@@ -94,35 +115,13 @@ internal sealed class BookAppointmentCommandHandler(
 {
     public async Task<Result<AppointmentResponse>> Handle(BookAppointmentCommand command, CancellationToken cancellationToken)
     {
-        var tenant = await tenants.GetByIdAsync(tenantContext.RequiredTenantId(), cancellationToken);
-        var service = await services.GetByIdAsync(command.ServiceId!.Value, cancellationToken);
-        var staffMember = await staff.GetByIdAsync(command.StaffMemberId!.Value, cancellationToken);
-        if (tenant is null)
+        var found = await targets.FindAsync(command.ServiceId!.Value, command.StaffMemberId!.Value, cancellationToken);
+        if (found.IsFailure)
         {
-            return TenantErrors.NotFound;
+            return found.Error;
         }
 
-        // A suspended tenant takes no new bookings (TEN-004).
-        if (tenant.IsSuspended)
-        {
-            return TenantErrors.Suspended;
-        }
-
-        if (service is null)
-        {
-            return ServiceErrors.NotFound;
-        }
-
-        if (staffMember is null)
-        {
-            return StaffErrors.NotFound;
-        }
-
-        if (!Offers(staffMember, service))
-        {
-            return BookingErrors.ServiceNotOffered;
-        }
-
+        var (tenant, service, staffMember) = found.Value;
         var startUtc = command.StartUtc!.Value;
         var details = command.Customer!;
         return await unitOfWork.InTransactionAsync<AppointmentResponse>(
@@ -156,10 +155,4 @@ internal sealed class BookAppointmentCommandHandler(
             },
             cancellationToken);
     }
-
-    /// <summary>The staff member offers the service, and both are active (BKG-004).</summary>
-    internal static bool Offers(StaffMember staffMember, Service service) =>
-        service.IsActive
-        && staffMember.IsActive
-        && staffMember.Services.Any(assignment => assignment.ServiceId == service.Id);
 }

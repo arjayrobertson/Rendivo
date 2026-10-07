@@ -13,7 +13,7 @@ public interface IUnitOfWork
 
     /// <summary>
     /// Runs <paramref name="work"/> in one transaction: committed when it succeeds, rolled back when it fails or throws.
-    /// Locks from <see cref="IScheduleLock"/> are held until it ends.
+    /// Locks from <see cref="IBookingLocks"/> are held until it ends.
     /// </summary>
     Task<Result<T>> InTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken cancellationToken);
 }

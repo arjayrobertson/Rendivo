@@ -7,7 +7,12 @@ namespace Rendivo.Application.Booking;
 /// <summary>The current tenant's customers.</summary>
 public interface ICustomerRepository
 {
+    Task<Customer?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+
     Task<Customer?> GetByEmailAsync(EmailAddress email, CancellationToken cancellationToken);
+
+    /// <summary>The customer linked to the account, if any (AUTH-012).</summary>
+    Task<Customer?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Customer>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
@@ -28,6 +33,21 @@ public interface IAppointmentRepository
         DateTime fromUtc,
         DateTime toUtc,
         DateTime nowUtc,
+        CancellationToken cancellationToken);
+
+    /// <summary>A customer's appointments in any status, earliest first.</summary>
+    Task<IReadOnlyList<Appointment>> ListForCustomerAsync(Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How many of a customer's appointments active at <paramref name="nowUtc"/> start in <c>[fromUtc, toUtc)</c>,
+    /// not counting <paramref name="ignoreAppointmentId"/> (GST-003).
+    /// </summary>
+    Task<int> CountActiveForCustomerAsync(
+        Guid customerId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        DateTime nowUtc,
+        Guid? ignoreAppointmentId,
         CancellationToken cancellationToken);
 
     /// <summary>Whether a staff member or service has an active appointment starting after <paramref name="nowUtc"/> (SVC-008).</summary>

@@ -4,14 +4,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
+using Rendivo.Application.Abstractions.Notifications;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
 using Rendivo.Application.Users;
+using Rendivo.Application.Verification;
 using Rendivo.Infrastructure.Authentication;
 using Rendivo.Infrastructure.Database;
 using Rendivo.Infrastructure.Health;
+using Rendivo.Infrastructure.Notifications;
 
 namespace Rendivo.Infrastructure;
 
@@ -23,7 +26,7 @@ public static class DependencyInjection
     public const string ReadyTag = "ready";
 
     /// <summary>
-    /// Adds the database, repositories, and password hashing. The host registers the
+    /// Adds the database, repositories, password hashing, and email. The host registers the
     /// <see cref="Application.Abstractions.Tenancy.ITenantContext"/> the database filters by.
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -42,7 +45,20 @@ public static class DependencyInjection
         services.AddScoped<IStaffInvitationRepository, StaffInvitationRepository>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
-        services.AddScoped<IScheduleLock, SqlServerScheduleLock>();
+        services.AddScoped<IVerificationCodeRepository, VerificationCodeRepository>();
+        services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
+
+        var email = configuration.GetSection(EmailOptions.SectionName);
+        services.Configure<EmailOptions>(email);
+        services.AddSingleton<INotificationSender, EmailNotificationSender>();
+        if (string.IsNullOrWhiteSpace(email[nameof(EmailOptions.SmtpHost)]))
+        {
+            services.AddSingleton<IEmailTransport, LogEmailTransport>();
+        }
+        else
+        {
+            services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+        }
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.TryAddSingleton(TimeProvider.System);
