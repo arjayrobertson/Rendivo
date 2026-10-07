@@ -14,4 +14,8 @@ public static class AuthErrors
 
     public static readonly Error NotAMember = Error.Forbidden(
         "Auth.NotAMember", "Your account doesn't have access to this business.");
+
+    /// <summary>The role allows the action, but not on this record (AUTH-005).</summary>
+    public static readonly Error Forbidden = Error.Forbidden(
+        "Auth.Forbidden", "You don't have permission to do that.");
 }

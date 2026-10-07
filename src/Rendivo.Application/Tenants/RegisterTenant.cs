@@ -118,6 +118,6 @@ internal sealed class RegisterTenantCommandHandler(
             throw;
         }
 
-        return await sessions.StartAsync(user, tenant.Slug.Value, cancellationToken);
+        return await sessions.StartInTenantAsync(user, tenant.Id, cancellationToken);
     }
 }

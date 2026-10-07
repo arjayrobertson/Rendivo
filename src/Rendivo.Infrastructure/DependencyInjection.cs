@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
+using Rendivo.Application.Catalog;
+using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
 using Rendivo.Application.Users;
 using Rendivo.Infrastructure.Authentication;
@@ -33,6 +35,10 @@ public static class DependencyInjection
         services.AddScoped<ITenantRepository, TenantRepository>();
         services.AddScoped<ITenantMembershipRepository, TenantMembershipRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IServiceRepository, ServiceRepository>();
+        services.AddScoped<IStaffMemberRepository, StaffMemberRepository>();
+        services.AddScoped<IScheduleExceptionRepository, ScheduleExceptionRepository>();
+        services.AddScoped<IStaffInvitationRepository, StaffInvitationRepository>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.TryAddSingleton(TimeProvider.System);

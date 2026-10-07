@@ -1,3 +1,5 @@
+using Rendivo.Domain.Common;
+
 namespace Rendivo.Domain.Tenants;
 
 /// <summary>
@@ -14,9 +16,9 @@ public sealed record BookingPolicy
     /// <exception cref="ArgumentOutOfRangeException">A value is outside the allowed range in § 4.</exception>
     public BookingPolicy(TimeSpan leadTime, TimeSpan bookingWindow, TimeSpan cancellationDeadline, int maxGuestBookingsPerDay)
     {
-        EnsureWholeMinutesBetween(leadTime, TimeSpan.Zero, MaxLeadTime, nameof(leadTime));
-        EnsureWholeMinutesBetween(bookingWindow, MinBookingWindow, MaxBookingWindow, nameof(bookingWindow));
-        EnsureWholeMinutesBetween(cancellationDeadline, TimeSpan.Zero, MaxCancellationDeadline, nameof(cancellationDeadline));
+        Durations.EnsureWholeMinutesBetween(leadTime, TimeSpan.Zero, MaxLeadTime, nameof(leadTime));
+        Durations.EnsureWholeMinutesBetween(bookingWindow, MinBookingWindow, MaxBookingWindow, nameof(bookingWindow));
+        Durations.EnsureWholeMinutesBetween(cancellationDeadline, TimeSpan.Zero, MaxCancellationDeadline, nameof(cancellationDeadline));
         ArgumentOutOfRangeException.ThrowIfNegative(maxGuestBookingsPerDay);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxGuestBookingsPerDay, MaxGuestBookingsPerDayLimit);
         if (bookingWindow <= leadTime)
@@ -44,12 +46,4 @@ public sealed record BookingPolicy
 
     /// <summary>Active appointments a guest may hold per local date; 0 disables guest booking (GST-003, GST-004).</summary>
     public int MaxGuestBookingsPerDay { get; }
-
-    private static void EnsureWholeMinutesBetween(TimeSpan value, TimeSpan min, TimeSpan max, string paramName)
-    {
-        if (value < min || value > max || value.Ticks % TimeSpan.TicksPerMinute != 0)
-        {
-            throw new ArgumentOutOfRangeException(paramName, value, $"Must be whole minutes from {min} to {max}.");
-        }
-    }
 }

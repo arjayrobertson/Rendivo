@@ -43,6 +43,19 @@ internal sealed class SessionIssuer(
             }
         }
 
+        return Issue(user, userMemberships, current);
+    }
+
+    /// <summary>Issues a token for a tenant the user has just become a member of, in a change already saved.</summary>
+    public async Task<SessionResponse> StartInTenantAsync(User user, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var userMemberships = await memberships.ListForUserAcrossTenantsAsync(user.Id, cancellationToken);
+
+        return Issue(user, userMemberships, userMemberships.Single(membership => membership.TenantId == tenantId));
+    }
+
+    private SessionResponse Issue(User user, IReadOnlyList<MembershipSummary> userMemberships, MembershipSummary? current)
+    {
         var token = tokenIssuer.Issue(new AccessTokenSubject(
             user.Id, user.Email.Value, user.IsPlatformAdmin, current?.TenantId, current?.Role));
 

@@ -22,6 +22,7 @@
 | 2026-09-28 | Phase 0 built: brand kit moved to `assets/brand/`, solution scaffolded, Docker Compose and CI added. Added decisions #20–#23. |
 | 2026-09-28 | CI's Docker Compose smoke test failed because nothing created the `Rendivo` database. Added decision #24. |
 | 2026-10-07 | Milestone 1A built: tenancy and identity. Added decisions #25–#36; #32 replaces #24. Detailed the 1A entities in section 9. |
+| 2026-10-07 | Milestone 1B built: services, staff, working hours, time off, and staff invitations. Added decisions #37–#44; detailed the 1B entities in section 9. |
 
 ---
 
@@ -83,6 +84,14 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 34 | Error codes for every error | Every error response has a `code`: business errors their own, and errors raised by the framework a general code for their status. Malformed requests are a 400 in every environment, where Development would otherwise throw and return a 500. Validation errors use the request's JSON field names. | Decided 2026-10-07 |
 | 35 | Database tests | One SQL Server per test run (an xUnit assembly fixture) with one shared, migrated database; tests use unique slugs and emails. The `RENDIVO_TEST_SQL_SERVER` variable points the tests at another server, such as LocalDB, on machines without Docker. CI keeps Testcontainers and never skips them. | Decided 2026-10-07 |
 | 36 | SQL Server client version | `Microsoft.Data.SqlClient` comes from EF Core (6.1.x), the version EF Core 10 is built against, instead of a direct reference to 7.1.0. | Decided 2026-10-07 |
+| 37 | Staff and working hours (Q-07) | Staff manage their own time off and can read their own working hours; only owners set working hours. | Decided 2026-10-07 |
+| 38 | Deactivating with future appointments (Q-08) | Deactivating a staff member or service is refused while it has future active appointments (SVC-008). It's built with appointments in 1D. | Decided 2026-10-07 |
+| 39 | How staff get an account | An owner creates a one-time invitation code for a staff member and shares it; the staff member accepts it at `/t/{slug}/staff-invitations/accept` with a new account, or with an existing account's password (AUTH-011). Codes are 256 random bits, stored as SHA-256 hashes, valid for 7 days, and replaced by a newer code; a concurrency token makes each work once. Chosen over owner-set passwords, which the owner would know, and over linking any account by email, which needs no consent and lets owners probe which emails have accounts. Email delivery of codes can follow in 1E. | Decided 2026-10-07 |
+| 40 | Tenant-scoped foreign keys | A tenant-owned record points at another as `(TenantId, ParentId)` against the parent's `(TenantId, Id)` key, so SQL Server itself refuses a reference across tenants. A staff member's account link points at the user's membership `(TenantId, UserId)`, so the account must belong to the same tenant. A test checks every such reference. | Decided 2026-10-07 |
+| 41 | Services and staff limits | Service durations are 1 minute to 12 hours and buffers 0 to 4 hours, in whole minutes; prices are 0 to 1,000,000 PHP with two decimals; the currency is PHP (confirmed). Services and staff members are deactivated, never deleted. | Decided 2026-10-07 |
+| 42 | Working hours API | A `PUT` replaces the whole week. Times are local `HH:mm` strings; ranges are half-open, so a range can end when the next starts; no range crosses midnight, so the latest end is 23:59. | Decided 2026-10-07 |
+| 43 | Time off API | Times are UTC instants ending in `Z`; others are refused, so an offset can't be misread. Listing shows time off that hasn't ended, unless `fromUtc` asks for earlier. | Decided 2026-10-07 |
+| 44 | Rules that need availability or booking | Rules whose effect is on availability or booking are built and tested with those milestones: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 in 1C; SVC-003 and SCH-005 in 1D. 1B builds the data they use. | Decided 2026-10-07 |
 
 ---
 
@@ -150,14 +159,18 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
   profile at `/t/{slug}`, the command/query dispatcher with validation, and a `code` on every error response.
   Decisions #25–#36.
 
-#### 1B — Services and schedules (~1 week)
+#### 1B — Services and schedules (~1 week) — built 2026-10-07
 - `Service`, `StaffMember` (`UserId` nullable), `StaffService`, `WorkingHours`, `ScheduleException`.
 - Tenant time zone stored as an IANA ID.
 - Resource-based authorization: staff manage only their own time off.
 - Shifts that cross midnight are out of scope.
+- Also built: staff invitations, so staff can sign in (#39); tenant-scoped foreign keys (#40). Decisions #37–#44.
 
 #### 1C — Availability (~1 week)
 - Slot calculation as a pure domain function.
+- Answer Q-01 (slot interval) and Q-02 (buffer past working hours) first.
+- Public lists of active services and staff under `/t/{slug}/…`, for booking pages.
+- Complete SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002, whose effect is on availability (#44).
 - Unit tests, including a tenant in a time zone with daylight saving time.
 
 #### 1D — Booking, the showcase feature (~2 weeks)
@@ -277,11 +290,12 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay |
 | User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, CreatedAtUtc. Email verification is Q-12. |
 | TenantMembership | Tenant | TenantId, UserId, Role (Owner, Staff, Customer), CreatedAtUtc. Unique `(TenantId, UserId)`; an index on `UserId` alone serves sign-in, the one deliberate exception to "indexes start with `TenantId`". |
-| StaffMember | Tenant | UserId (nullable), DisplayName, IsActive |
-| Service | Tenant | Name, Duration, Buffer, Price, IsActive |
-| StaffService | Tenant | StaffMemberId, ServiceId |
-| WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal |
-| ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason |
+| StaffMember | Tenant | UserId (nullable; points at the user's membership in the tenant), DisplayName, IsActive, CreatedAtUtc |
+| Service | Tenant | Name, Duration and Buffer (stored as whole minutes), Price (`decimal(10,2)`, PHP), IsActive, CreatedAtUtc |
+| StaffService | Tenant | Key `(TenantId, StaffMemberId, ServiceId)`; part of the StaffMember aggregate |
+| WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal (`time(0)`); part of the StaffMember aggregate |
+| ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason, CreatedAtUtc |
+| StaffInvitation | Tenant | StaffMemberId, CodeHash (SHA-256, unique per tenant), ExpiresAtUtc, AcceptedAtUtc (concurrency token), CreatedAtUtc |
 | Customer | Tenant | UserId (nullable), Name, Email (normalized), Phone, EmailVerifiedAt, CreatedAt |
 | GuestVerification | Platform (short-lived) | Email, CodeHash, ExpiresAt, Attempts, ConsumedAt |
 | Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAt, CancelledAt, IsLateCancellation, RowVersion |
@@ -289,7 +303,9 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
 
-Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`. IDs are version 7 GUIDs (#31).
+Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
+WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`. IDs are version 7 GUIDs
+(#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
 
@@ -348,8 +364,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
 3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
 4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A built 2026-10-07. Next is 1B (services and
-   schedules), which must answer Q-07 and Q-08 first.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A and 1B built 2026-10-07. Next is 1C
+   (availability), which must answer Q-01 and Q-02 first.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 
 ---

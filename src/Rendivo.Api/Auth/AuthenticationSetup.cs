@@ -51,6 +51,10 @@ internal static class AuthenticationSetup
                 .RequireAuthenticatedUser()
                 .RequireClaim(RendivoClaims.TenantId)
                 .RequireRole(nameof(TenantRole.Owner)))
+            .AddPolicy(Policies.TenantStaff, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(RendivoClaims.TenantId)
+                .RequireRole(nameof(TenantRole.Owner), nameof(TenantRole.Staff)))
             .AddPolicy(Policies.PlatformAdmin, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireClaim(RendivoClaims.PlatformAdmin, "true"));

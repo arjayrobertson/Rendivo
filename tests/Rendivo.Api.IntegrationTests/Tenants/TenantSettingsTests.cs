@@ -93,6 +93,4 @@ public class TenantSettingsTests(SqlServerFixture sqlServer)
         settingsB.TimeZoneId.ShouldBe("Asia/Manila");
         settingsB.MaxGuestBookingsPerDay.ShouldBe(1);
     }
-
-    private sealed record ValidationProblem(Dictionary<string, string[]> Errors);
 }

@@ -6,6 +6,8 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Rendivo.Application.Auth;
+using Rendivo.Application.Catalog;
+using Rendivo.Application.Staff;
 
 namespace Rendivo.Api.IntegrationTests.Infrastructure;
 
@@ -93,6 +95,69 @@ internal static class TestApi
             .GroupBy(claim => claim.Type)
             .ToDictionary(group => group.Key, group => group.First().Value);
 
+    public static async Task<ServiceResponse> CreateServiceAsync(
+        this HttpClient client,
+        string ownerToken,
+        string? name = null,
+        int durationMinutes = 30,
+        int bufferMinutes = 10,
+        decimal price = 1_500m)
+    {
+        var response = await client.SendAsync(HttpMethod.Post, "/services", new
+        {
+            name = name ?? $"Service {Guid.NewGuid():N}"[..20],
+            durationMinutes,
+            bufferMinutes,
+            price,
+        }, ownerToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(CancellationToken));
+        return await response.ReadAsync<ServiceResponse>();
+    }
+
+    public static async Task<StaffMemberResponse> CreateStaffMemberAsync(this HttpClient client, string ownerToken, string? displayName = null)
+    {
+        var response = await client.SendAsync(
+            HttpMethod.Post, "/staff", new { displayName = displayName ?? $"Staff {Guid.NewGuid():N}"[..14] }, ownerToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(CancellationToken));
+        return await response.ReadAsync<StaffMemberResponse>();
+    }
+
+    public static async Task<StaffInvitationResponse> InviteAsync(this HttpClient client, string ownerToken, Guid staffMemberId)
+    {
+        var response = await client.SendAsync(HttpMethod.Post, $"/staff/{staffMemberId}/invitation", token: ownerToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(CancellationToken));
+        return await response.ReadAsync<StaffInvitationResponse>();
+    }
+
+    public static Task<HttpResponseMessage> AcceptInvitationAsync(
+        this HttpClient client,
+        string tenantSlug,
+        string code,
+        string? email = null,
+        string password = Password) =>
+        client.SendAsync(HttpMethod.Post, $"/t/{tenantSlug}/staff-invitations/accept", new
+        {
+            code,
+            email = email ?? UniqueEmail("staff"),
+            password,
+        });
+
+    /// <summary>A staff member of the owner's business with an account, signed in to that business.</summary>
+    public static async Task<(StaffMemberResponse StaffMember, SessionResponse Session)> CreateSignedInStaffMemberAsync(
+        this HttpClient client,
+        SessionResponse owner)
+    {
+        var staffMember = await client.CreateStaffMemberAsync(owner.AccessToken);
+        var invitation = await client.InviteAsync(owner.AccessToken, staffMember.Id);
+        var accepted = await client.AcceptInvitationAsync(owner.Tenant!.Slug, invitation.Code);
+
+        accepted.StatusCode.ShouldBe(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync(CancellationToken));
+        return (staffMember, await accepted.ReadAsync<SessionResponse>());
+    }
+
     /// <summary>Makes a user a platform admin the way operators do: directly in the database.</summary>
     public static async Task MakePlatformAdminAsync(this SqlServerFixture sqlServer, string email)
     {
@@ -100,3 +165,6 @@ internal static class TestApi
         await db.Database.ExecuteSqlAsync($"UPDATE Users SET IsPlatformAdmin = 1 WHERE Email = {email}", CancellationToken);
     }
 }
+
+/// <summary>The field errors of a <c>Validation</c> Problem Details response.</summary>
+internal sealed record ValidationProblem(Dictionary<string, string[]> Errors);

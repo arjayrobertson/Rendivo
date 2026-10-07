@@ -24,6 +24,9 @@ internal sealed class TenantMembershipRepository(RendivoDbContext db) : ITenantM
 {
     public void Add(TenantMembership membership) => db.TenantMemberships.Add(membership);
 
+    public Task<TenantMembership?> GetInCurrentTenantAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.TenantMemberships.SingleOrDefaultAsync(membership => membership.UserId == userId, cancellationToken);
+
     public async Task<IReadOnlyList<MembershipSummary>> ListForUserAcrossTenantsAsync(Guid userId, CancellationToken cancellationToken)
     {
         // The only query that turns off the tenant filter: one user's own memberships, for sign-in (AUTH-003).

@@ -74,6 +74,33 @@ public sealed class AccessTokenTests : IAsyncDisposable
         (await response.ProblemCodeAsync()).ShouldBe("Auth.Forbidden");
     }
 
+    [Theory]
+    [InlineData("GET", "/services")]
+    [InlineData("POST", "/staff")]
+    [InlineData("PUT", "/staff/00000000-0000-0000-0000-000000000001/working-hours")]
+    [InlineData("POST", "/staff/00000000-0000-0000-0000-000000000001/invitation")]
+    public async Task Staff_cannot_use_owner_endpoints(string method, string path)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.SendAsync(new HttpMethod(method), path, new { }, TestTokens.Create(Guid.NewGuid(), "Staff"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("GET", "/staff/me")]
+    [InlineData("GET", "/staff/00000000-0000-0000-0000-000000000001/time-off")]
+    [InlineData("GET", "/staff/00000000-0000-0000-0000-000000000001/working-hours")]
+    public async Task Customers_cannot_use_staff_endpoints(string method, string path)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.SendAsync(new HttpMethod(method), path, token: TestTokens.Create(Guid.NewGuid(), "Customer"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task Only_platform_admins_suspend_tenants()
     {

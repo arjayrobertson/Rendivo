@@ -4,7 +4,9 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
+using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
 
@@ -29,6 +31,14 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
 
     public DbSet<TenantMembership> TenantMemberships => Set<TenantMembership>();
 
+    public DbSet<Service> Services => Set<Service>();
+
+    public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
+
+    public DbSet<ScheduleException> ScheduleExceptions => Set<ScheduleException>();
+
+    public DbSet<StaffInvitation> StaffInvitations => Set<StaffInvitation>();
+
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved
     // after this context was created (public routes resolve it from the slug). No tenant matches no rows.
     private Guid? CurrentTenantId => tenantContext.TenantId;
@@ -48,6 +58,10 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
         try
         {
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConcurrencyConflictException("A changed record was changed by another request since it was read.", exception);
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {

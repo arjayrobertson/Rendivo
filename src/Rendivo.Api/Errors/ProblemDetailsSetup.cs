@@ -15,7 +15,7 @@ internal static class ProblemDetailsSetup
                 ProblemCodes.ExtensionKey,
                 ProblemCodes.ForStatus(problem.Status ?? context.HttpContext.Response.StatusCode));
         });
-        services.AddExceptionHandler<UniqueConstraintExceptionHandler>();
+        services.AddExceptionHandler<ConflictExceptionHandler>();
 
         // A malformed request (for example invalid JSON) is a 400 in every environment. By default Development
         // throws instead, which the exception handler would turn into a 500.

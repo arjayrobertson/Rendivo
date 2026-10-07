@@ -4,14 +4,15 @@ using Rendivo.Application.Abstractions.Data;
 namespace Rendivo.Api.Errors;
 
 /// <summary>
-/// Returns <c>409 Conflict</c> when a simultaneous request won a race for a unique value, such as a slug.
-/// Retrying gets the specific error, because the check before saving then sees the other request's data.
+/// Returns <c>409 Conflict</c> when a simultaneous request changed the same data first: it won a race for a unique
+/// value, such as a slug, or changed a record this request also changed. Retrying gets the specific error, if any,
+/// because the checks before saving then see the other request's change.
 /// </summary>
-internal sealed class UniqueConstraintExceptionHandler(IProblemDetailsService problemDetailsService) : IExceptionHandler
+internal sealed class ConflictExceptionHandler(IProblemDetailsService problemDetailsService) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        if (exception is not UniqueConstraintException)
+        if (exception is not (UniqueConstraintException or ConcurrencyConflictException))
         {
             return false;
         }

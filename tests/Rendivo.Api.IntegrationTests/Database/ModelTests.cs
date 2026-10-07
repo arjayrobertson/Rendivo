@@ -48,6 +48,27 @@ public class ModelTests
         }
     }
 
+    [Fact]
+    [Trait("Rule", "TEN-005")]
+    public void References_between_tenant_owned_records_include_TenantId()
+    {
+        using var db = CreateDbContext();
+        var references = db.Model.GetEntityTypes()
+            .SelectMany(entityType => entityType.GetForeignKeys())
+            .Where(foreignKey => foreignKey.DeclaringEntityType.ClrType.IsAssignableTo(typeof(ITenantOwned))
+                && foreignKey.PrincipalEntityType.ClrType.IsAssignableTo(typeof(ITenantOwned)))
+            .ToList();
+
+        references.ShouldNotBeEmpty();
+        foreach (var reference in references)
+        {
+            reference.Properties[0].Name.ShouldBe(
+                nameof(ITenantOwned.TenantId),
+                $"{reference.DeclaringEntityType.DisplayName()} must point at {reference.PrincipalEntityType.DisplayName()} with its TenantId.");
+            reference.PrincipalKey.Properties[0].Name.ShouldBe(nameof(ITenantOwned.TenantId));
+        }
+    }
+
     private static RendivoDbContext CreateDbContext() =>
         new(
             new DbContextOptionsBuilder<RendivoDbContext>().UseSqlServer("Server=unused;Database=unused").Options,

@@ -48,6 +48,28 @@ public class TenantIsolationTests(SqlServerFixture sqlServer)
     }
 
     [Fact]
+    [Trait("Rule", "TEN-005")]
+    public async Task The_database_refuses_a_reference_to_another_tenants_record()
+    {
+        sqlServer.SkipIfUnavailable();
+        using var client = sqlServer.Api.CreateClient();
+        var a = await client.RegisterAsync();
+        var b = await client.RegisterAsync();
+        var staffOfB = await client.CreateStaffMemberAsync(b.AccessToken);
+        await using var db = sqlServer.CreateDbContext(tenantId: null);
+
+        // Bypasses every application check: only the composite foreign key (TenantId, StaffMemberId) stands in the way.
+        var insert = () => db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO WorkingHours (Id, TenantId, StaffMemberId, DayOfWeek, StartLocal, EndLocal)
+            VALUES ({Guid.NewGuid()}, {a.Tenant!.TenantId}, {staffOfB.Id}, 1, '09:00', '17:00')
+            """,
+            TestContext.Current.CancellationToken);
+
+        (await insert.ShouldThrowAsync<Microsoft.Data.SqlClient.SqlException>()).Number.ShouldBe(547); // Foreign key violation
+    }
+
+    [Fact]
     [Trait("Rule", "TIME-001")]
     public async Task Instants_are_read_back_as_UTC()
     {

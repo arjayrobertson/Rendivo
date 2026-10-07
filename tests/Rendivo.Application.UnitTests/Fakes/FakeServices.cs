@@ -1,5 +1,6 @@
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Domain.Tenants;
 
 namespace Rendivo.Application.UnitTests.Fakes;
 
@@ -40,9 +41,11 @@ internal sealed class FakeAccessTokenIssuer : IAccessTokenIssuer
     }
 }
 
-internal sealed class FakeCurrentUser(Guid? userId) : ICurrentUser
+internal sealed class FakeCurrentUser(Guid? userId, TenantRole? role = null) : ICurrentUser
 {
     public Guid? UserId => userId;
+
+    public TenantRole? Role => role;
 }
 
 internal sealed class FakeTenantContext(Guid? tenantId) : ITenantContext

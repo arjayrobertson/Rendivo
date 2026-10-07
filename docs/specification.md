@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1A (tenancy and identity)
+**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1B (services, staff, and schedules)
 
 ---
 
@@ -137,8 +137,10 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | Create, edit, deactivate services | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Add, edit, deactivate staff | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Assign services to staff | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Set working hours | ✅ | ❓ Q-07 | ❌ | ❌ | ❌ |
-| Add time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
+| Invite a staff member to sign in | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Set working hours | ✅ | ❌ | ❌ | ❌ | ❌ |
+| View working hours | ✅ | 🔸 | ❌ | ❌ | ❌ |
+| View, add, and remove time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View all tenant appointments | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View appointments | ✅ | 🔸 | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -188,13 +190,14 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | F-011 | Switch between tenants | Users in several tenants | 1A | Implemented | `AUTH-003` |
 | **Owner** | | | | | |
 | F-020 | Manage tenant settings (`SlotInterval` arrives in 1C) | Owner | 1A | Implemented | § 4 |
-| F-021 | Manage services | Owner | 1B | Planned | `SVC-001`–`SVC-004` |
-| F-022 | Manage staff and the services they offer | Owner | 1B | Planned | `SVC-005`–`SVC-007` |
-| F-023 | Set staff working hours | Owner | 1B | Planned | `SCH-001`–`SCH-003` |
+| F-021 | Manage services | Owner | 1B | Implemented | `SVC-001`–`SVC-004` |
+| F-022 | Manage staff and the services they offer | Owner | 1B | Implemented | `SVC-005`–`SVC-008` |
+| F-023 | Set staff working hours | Owner | 1B | Implemented | `SCH-001`–`SCH-003` |
 | F-024 | View all appointments | Owner | 1D | Planned | — |
 | F-025 | Dashboard statistics | Owner | 3 | Planned | — |
+| F-026 | Invite staff members to sign in | Owner, Staff | 1B | Implemented | `AUTH-011`, `CON-006` |
 | **Staff** | | | | | |
-| F-030 | Add and remove own time off | Staff | 1B | Planned | `SCH-004`, `SCH-005` |
+| F-030 | Add and remove own time off | Staff | 1B | Implemented | `AUTH-005`, `SCH-004`, `SCH-005` |
 | F-031 | View own appointments | Staff | 1D | Planned | — |
 | F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Planned | `STS-001`–`STS-004` |
 | **Customer** | | | | | |
@@ -232,34 +235,36 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | AUTH-002 | A signed-in user's token names exactly one tenant and their role in it, or no tenant if the user has no memberships (for example, a platform admin). Signing in without choosing a tenant uses the user's oldest membership. | 1A | Implemented |
 | AUTH-003 | Switching tenant issues a new token; it is only allowed for tenants the user is a member of. | 1A | Implemented |
 | AUTH-004 | Public and guest endpoints identify the tenant by the slug in the URL (`/t/{slug}/…`), in any letter case. | 1A | Implemented |
-| AUTH-005 | Where access depends on ownership (for example a staff member's own time off), it is checked against the record, not only the role. | 1B | Planned |
+| AUTH-005 | Where access depends on ownership (for example a staff member's own time off), it is checked against the record, not only the role. | 1B | Implemented |
 | AUTH-006 | Emails are compared after trimming and lowercasing. | 1A | Implemented |
 | AUTH-007 | Signing in needs the account's email and password. A failed attempt doesn't reveal whether the email has an account: the error is the same, and the same password-checking work is done. | 1A | Implemented |
 | AUTH-008 | Signed-in endpoints need a valid, unexpired access token, sent as `Authorization: Bearer <token>`. Tokens expire after the access token lifetime (§ 9); without a valid one, requests fail with `Auth.Unauthenticated`. | 1A | Implemented |
 | AUTH-009 | A new account's password is 8 to 128 characters, with no other composition rules. Passwords are stored only as salted PBKDF2 hashes. | 1A | Implemented |
 | AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant. | 1D | Planned |
+| AUTH-011 | A staff member gets an account through an owner's invitation: a one-time code, valid for 7 days, that a newer code replaces. It is used at the business's `/t/{slug}/…` address and links the staff member to the account with the given email, creating it if it's new; an existing account needs its password. An account is at most one staff member per business, and an owner who also works as staff keeps the Owner role. | 1B | Implemented |
 
 ### 6.3 Services and staff (SVC)
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| SVC-001 | A service has a name, a duration greater than zero, a buffer of zero or more, and a price of zero or more (in PHP). | 1B | Planned |
-| SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1B | Planned |
-| SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1B | Planned |
-| SVC-004 | Services are deactivated, not deleted, once they have appointments. | 1B | Planned |
-| SVC-005 | A staff member may exist without a user account. | 1B | Planned |
-| SVC-006 | A staff member can only be booked for services assigned to them. | 1B | Planned |
-| SVC-007 | An inactive staff member cannot be booked and is not shown in availability. What happens to their future appointments is ❓ Q-08. | 1B | Planned |
+| SVC-001 | A service has a name of 1–100 characters, a duration of 1 minute to 12 hours, a buffer of 0 to 4 hours, both in whole minutes, and a price of 0 to 1,000,000 PHP with at most two decimal places. | 1B | Implemented |
+| SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1C | Planned |
+| SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1D | Planned |
+| SVC-004 | Services and staff members are never deleted, only deactivated and reactivated, so appointments keep them. | 1B | Implemented |
+| SVC-005 | A staff member may exist without a user account. | 1B | Implemented |
+| SVC-006 | A staff member can only be booked for services assigned to them. Only the business's own services can be assigned. | 1C | Planned |
+| SVC-007 | An inactive staff member cannot be booked and is not shown in availability. | 1C | Planned |
+| SVC-008 | A staff member or service with future active appointments can't be deactivated. | 1D | Planned |
 
 ### 6.4 Schedules (SCH)
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| SCH-001 | Working hours are set per staff member per day of week, as local start and end times. | 1B | Planned |
-| SCH-002 | A day may have several ranges (for example a lunch break between them); ranges on the same day must not overlap. | 1B | Planned |
-| SCH-003 | A range must end after it starts on the same day. Ranges crossing midnight are not supported. | 1B | Planned |
-| SCH-004 | A schedule exception blocks the staff member for its whole period, which may span several days. | 1B | Planned |
-| SCH-005 | Adding a schedule exception does not cancel appointments already inside it; the response lists them so they can be handled (proposed). | 1B | Planned |
+| SCH-001 | Working hours are set per staff member per day of week, as local start and end times in whole minutes. Owners set them; a staff member can read their own. | 1B | Implemented |
+| SCH-002 | A day may have several ranges (for example a lunch break between them); ranges on the same day must not overlap. A range covers `[start, end)`, so 09:00–12:00 and 12:00–13:00 don't overlap. | 1B | Implemented |
+| SCH-003 | A range must end after it starts on the same day. Ranges crossing midnight are not supported. | 1B | Implemented |
+| SCH-004 | A schedule exception blocks the staff member for its whole period, which may span several days. | 1C | Planned |
+| SCH-005 | Adding a schedule exception does not cancel appointments already inside it; the response lists them so they can be handled. | 1D | Planned |
 
 ### 6.5 Availability (AVL)
 
@@ -330,7 +335,7 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | ID | Rule | Phase | Status |
 |---|---|---|---|
 | TIME-001 | All instants are stored and returned in UTC. In JSON they end in `Z`, for example `2026-10-07T09:30:00Z`. | 1A | Implemented |
-| TIME-002 | Each tenant has one IANA time zone. Working hours, "today", local dates, and the guest limit's "same day" use it. | 1B | Planned |
+| TIME-002 | Each tenant has one IANA time zone. Working hours, "today", local dates, and the guest limit's "same day" use it. | 1C | Planned |
 | TIME-003 | On days with a daylight saving change, local times that do not exist are skipped, and local times that occur twice are offered once (the first occurrence). | 1C | Planned |
 
 ### 6.10 Notifications (NTF)
@@ -354,6 +359,7 @@ These are the promises the system makes when requests happen at the same time. E
 | CON-003 | Locks are always acquired in the order guest → staff, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Planned |
 | CON-004 | Two conflicting status changes on the same appointment cannot both succeed. | `RowVersion` | 1D | Planned |
 | CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
+| CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
 
 ---
 
@@ -373,7 +379,13 @@ Every error response has a code. An error without a specific code below gets a g
 | `Auth.InvalidCredentials` | 401 | Wrong email or password, when signing in or when registering a business for an existing account | "That email and password don't match an account." | AUTH-007, TEN-001 |
 | `Auth.Unauthenticated` | 401 | No access token, or one that is invalid or expired | "Please sign in to continue." | AUTH-008 |
 | `Auth.NotAMember` | 403 | Signing in or switching to a business the account doesn't belong to | "Your account doesn't have access to this business." | AUTH-003 |
-| `Auth.Forbidden` | 403 | Signed in, but the role isn't allowed to do this (§ 3.2) | "You don't have permission to do that." | — |
+| `Auth.Forbidden` | 403 | Signed in, but the role isn't allowed to do this (§ 3.2), or not on this record | "You don't have permission to do that." | AUTH-005 |
+| `Service.NotFound` | 404 | Unknown service, or another business's | "We couldn't find this service." | TEN-005 |
+| `Staff.NotFound` | 404 | Unknown staff member, or another business's | "We couldn't find this staff member." | TEN-005 |
+| `TimeOff.NotFound` | 404 | Unknown time off, or another staff member's | "We couldn't find this time off." | — |
+| `Staff.InvitationInvalid` | 404 | Invitation code unknown, used, expired, or replaced | "This invitation isn't valid anymore. Ask the business for a new one." | AUTH-011, CON-006 |
+| `Staff.AlreadyHasAccount` | 409 | Inviting a staff member who already has an account | "This staff member already has an account." | AUTH-011 |
+| `Staff.AccountInUse` | 409 | Accepting with an account that is already another staff member at the business | "This account already belongs to another staff member at this business." | AUTH-011 |
 | `Booking.SlotUnavailable` | 409 | Slot overlaps an active appointment or was just taken | "That time was just booked. Please pick another." | BKG-002, BKG-009 |
 | `Booking.OutsideWorkingHours` | 422 | Not within working hours | "That time isn't available." | BKG-001 |
 | `Booking.StaffUnavailable` | 422 | Overlaps time off | "That staff member is away at that time." | BKG-003 |
@@ -407,13 +419,14 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 |---|---|---|---|
 | Access token lifetime | 60 minutes | 1A | AUTH-008 |
 | Password length | 8 to 128 characters | 1A | AUTH-009 |
+| Staff invitation lifetime | 7 days | 1B | AUTH-011 |
 | Pending booking lifetime (`PendingExpiresAt`) | 15 minutes (proposed) | 1E | GST-002, GST-009 |
 | One-time code length | 6 digits (proposed) | 1E | GST-008 |
 | One-time code lifetime | 10 minutes, and no longer than the pending lifetime (proposed) | 1E | GST-008 |
 | Wrong code attempts before lock | 5 (proposed) | 1E | GST-008 |
 | Code sends per email | 3 per 15 minutes (proposed) | 1E | GST-010 |
 | Code sends per IP address | 10 per 15 minutes (proposed) | 1E | GST-010 |
-| Currency | PHP (proposed) | 1B | SVC-001 |
+| Currency | PHP | 1B | SVC-001 |
 
 ---
 
@@ -429,6 +442,8 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 - Refresh tokens. A session lasts one access token (§ 9); then the user signs in again. A change to someone's
   memberships or role takes effect when they next sign in or switch tenant.
 - Changing a tenant's slug after registration (Phase 1).
+- Deleting services or staff members; they are deactivated instead (`SVC-004`).
+- Removing a staff member's account link, or a membership, through the API.
 - Verifying an account's email address (Q-12).
 - Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
 
@@ -446,8 +461,8 @@ Each question names the milestone where it must be answered. When resolved, reco
 | Q-04 | How do guests, who have no login, view, reschedule, or cancel a booking? | A signed link in the confirmation email | 1E | Open |
 | Q-05 | Can staff cancel or reschedule their own appointments, or only owners? | Owners only in Phase 1 | 1D | Open |
 | Q-06 | Can owners or staff book on behalf of a customer (walk-ins, phone bookings)? | Owners yes, without email verification; staff no | 1D | Open |
-| Q-07 | Can staff edit their own working hours, or only time off? | Time off only; owners set working hours | 1B | Open |
-| Q-08 | What happens to future appointments when a staff member or service is deactivated? | Deactivation is blocked while future active appointments exist | 1B | Open |
+| Q-07 | Can staff edit their own working hours, or only time off? | Time off only; owners set working hours | 1B | Resolved: staff manage their own time off and read their own working hours; only owners set working hours (§ 3.2, `SCH-001`) |
+| Q-08 | What happens to future appointments when a staff member or service is deactivated? | Deactivation is blocked while future active appointments exist | 1B | Resolved as proposed (`SVC-008`, built with appointments in 1D) |
 | Q-09 | Can Completed or No-show be set before the appointment starts? | No: Completed and No-show only after `StartUtc` | 1D | Open |
 | Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Open |
 | Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
@@ -462,6 +477,8 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-07 | Milestone 1B implemented: F-021, F-022, F-023, F-030, and new F-026 (staff invitations); rules SVC-001, SVC-004, SVC-005, SCH-001 to SCH-003, AUTH-005, new AUTH-011, and new CON-006; error codes `Service.NotFound`, `Staff.NotFound`, `TimeOff.NotFound`, `Staff.InvitationInvalid`, `Staff.AlreadyHasAccount`, `Staff.AccountInUse`; § 9 staff invitation lifetime; currency PHP confirmed. Refined: SVC-001 (limits), SVC-004 (staff members aren't deleted either), SVC-006 (only the business's own services), SCH-001 (owners set hours), SCH-002 (ranges are half-open). |
+| 2026-10-07 | Q-07 resolved (staff manage their own time off, owners set working hours) and Q-08 resolved as proposed (new SVC-008, Planned for 1D). Moved rules that describe availability or booking to the milestone that builds them: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 to 1C; SVC-003 and SCH-005 to 1D. SCH-005 confirmed without its (proposed) marker. |
 | 2026-10-07 | Milestone 1A implemented: F-001, F-002, F-010, F-011, F-020; rules TEN-001 to TEN-006, AUTH-001 to AUTH-004, AUTH-006, TIME-001. Rules refined while implementing: TEN-001 (an existing account adds a business with its password), TEN-002 (slug made from the name, can't change in Phase 1), TEN-003 (indexes start with `TenantId`), TEN-004 (members can still sign in), AUTH-002 (a token names no tenant when the user has no memberships; the oldest membership is the default), AUTH-004 (slugs match in any letter case), TIME-001 (JSON format). |
 | 2026-10-07 | Added F-003 (public profile), AUTH-007 to AUTH-009 (Implemented), AUTH-010 (Planned, 1D), CON-005 (Implemented); error codes `Tenant.SlugTaken`, `Auth.InvalidCredentials`, `Auth.Unauthenticated`, `Auth.NotAMember`, `Auth.Forbidden`, `BadRequest`, `Conflict`, `NotFound`, `ServerError`, and a general code for every other error status; § 9 access token lifetime and password length; § 10 limitations for sessions, slugs, email verification, and rate limiting. |
 | 2026-10-07 | Confirmed the proposed § 4 values for 1A: `Name` length, default `TimeZoneId`, and the ranges of `LeadTime`, `BookingWindow`, `CancellationDeadline`, and `MaxGuestBookingsPerDay`, with the `CancellationDeadline` default; added that `BookingWindow` must be longer than `LeadTime`. Q-11 resolved: no Manager role in Phase 1. Opened Q-12 (account email verification) and Q-13 (customer accounts). |

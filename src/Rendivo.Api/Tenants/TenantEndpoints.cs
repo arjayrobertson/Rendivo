@@ -38,9 +38,8 @@ internal static class TenantEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        app.MapGroup(TenantRouteFilter.RoutePrefix)
+        app.MapTenantRoute()
             .WithTags("Public")
-            .AddEndpointFilter<TenantRouteFilter>()
             .MapGet(string.Empty, GetPublicProfile)
             .AllowAnonymous()
             .WithName("GetPublicTenantProfile")

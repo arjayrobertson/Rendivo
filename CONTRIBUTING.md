@@ -132,6 +132,10 @@ curl -i http://localhost:5005/tenant/settings -H "Authorization: Bearer $TOKEN" 
 curl -i http://localhost:5005/tenant/settings                                    # 401, code Auth.Unauthenticated
 ```
 
+To act as a staff member, add one with **POST /staff**, create their invitation with
+**POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
+email and password. The response is the staff member's session.
+
 Platform admins are made directly in the database; no endpoint grants it. To try the `/platform` endpoints, make an
 account one, then sign in again for a token that says so:
 

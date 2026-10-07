@@ -16,8 +16,8 @@ internal sealed class TenantMembershipConfiguration : IEntityTypeConfiguration<T
         builder.HasOne<Tenant>().WithMany().HasForeignKey(membership => membership.TenantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(membership => membership.UserId).OnDelete(DeleteBehavior.Restrict);
 
-        // One membership per user per tenant (AUTH-001).
-        builder.HasIndex(membership => new { membership.TenantId, membership.UserId }).IsUnique();
+        // One membership per user per tenant (AUTH-001). A key, so a staff member's account link can point at it.
+        builder.HasAlternateKey(membership => new { membership.TenantId, membership.UserId });
 
         // The one index that doesn't start with TenantId: sign-in finds a user's memberships across tenants.
         builder.HasIndex(membership => membership.UserId);

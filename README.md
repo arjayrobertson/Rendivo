@@ -7,9 +7,9 @@
 **Rendivo — booked for you.** A multi-tenant booking platform for small service businesses such as clinics,
 dental offices, and salons.
 
-> **Status:** Phase 1 in progress. Milestone 1A (tenancy and identity) is built; services, availability, and
-> booking follow in milestones 1B–1E. See the [plan](docs/planning/rendivo-planning-thread.md) and the
-> [specification](docs/specification.md).
+> **Status:** Phase 1 in progress. Milestones 1A (tenancy and identity) and 1B (services, staff, and schedules)
+> are built; availability and booking follow in milestones 1C–1E. See the
+> [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
 
 ## What works today
 
@@ -18,9 +18,13 @@ dental offices, and salons.
 - **Public pages** at `/t/{slug}`, which return `Tenant.NotFound` or `Tenant.Suspended` when they should.
 - **Business settings** for owners: time zone, lead time, booking window, cancellation deadline, guest limit.
 - **Suspend and reactivate businesses**, for Rendivo operators.
+- **Services** with a duration, buffer time, and price, and **staff members** with the services they offer.
+- **Weekly working hours** with breaks, and **time off** that staff manage for themselves.
+- **Staff invitations**: a one-time code lets a staff member create or link their account.
 
 Tenant isolation is enforced in layers: tokens name one tenant, EF Core query filters limit every query on
-tenant-owned data, saving refuses another tenant's records, and tests cover each layer.
+tenant-owned data, saving refuses another tenant's records, foreign keys that include `TenantId` make SQL Server
+refuse cross-tenant references, and tests cover each layer.
 
 ## Tech stack
 

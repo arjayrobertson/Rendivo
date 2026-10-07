@@ -67,6 +67,12 @@ internal sealed class FakeDatabase : ITenantRepository, IUserRepository, ITenant
 
     public void Add(TenantMembership membership) => _added.Add(membership);
 
+    /// <summary>The tenant that tenant-filtered lookups see, like the database's tenant query filter.</summary>
+    public Guid? CurrentTenantId { get; set; }
+
+    public Task<TenantMembership?> GetInCurrentTenantAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult(Memberships.SingleOrDefault(membership => membership.UserId == userId && membership.TenantId == CurrentTenantId));
+
     public Task<IReadOnlyList<MembershipSummary>> ListForUserAcrossTenantsAsync(Guid userId, CancellationToken cancellationToken)
     {
         IReadOnlyList<MembershipSummary> memberships =

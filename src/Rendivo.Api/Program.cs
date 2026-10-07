@@ -1,9 +1,11 @@
 using System.Text.Json.Serialization;
 using Rendivo.Api.Auth;
+using Rendivo.Api.Catalog;
 using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
 using Rendivo.Api.OpenApi;
 using Rendivo.Api.Platform;
+using Rendivo.Api.Staff;
 using Rendivo.Api.Tenancy;
 using Rendivo.Api.Tenants;
 using Rendivo.Application;
@@ -54,6 +56,8 @@ app.MapScalarApiReference(options => options
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapTenantEndpoints();
+app.MapServiceEndpoints();
+app.MapStaffEndpoints();
 app.MapPlatformEndpoints();
 
 app.Run();

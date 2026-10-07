@@ -190,6 +190,4 @@ public class RegisterTenantTests(SqlServerFixture sqlServer)
         var problem = await response.ReadAsync<ValidationProblem>();
         problem.Errors.Keys.ShouldBe(["businessName", "slug", "timeZoneId", "email", "password"], ignoreOrder: true);
     }
-
-    private sealed record ValidationProblem(Dictionary<string, string[]> Errors);
 }
