@@ -21,6 +21,7 @@
 | 2026-09-28 | Review in Claude Code: resolved decisions #5 and #12, added decisions #13–#19, fixed the guest-limit locking gap, added pending-booking expiry, added tenant resolution by slug, snapshotted buffer and price on appointments, replaced the phasing with Phase 0–4 and Phase 1 milestones, added the brand kit, and created `docs/specification.md`. |
 | 2026-09-28 | Phase 0 built: brand kit moved to `assets/brand/`, solution scaffolded, Docker Compose and CI added. Added decisions #20–#23. |
 | 2026-09-28 | CI's Docker Compose smoke test failed because nothing created the `Rendivo` database. Added decision #24. |
+| 2026-10-07 | Milestone 1A built: tenancy and identity. Added decisions #25–#36; #32 replaces #24. Detailed the 1A entities in section 9. |
 
 ---
 
@@ -69,7 +70,19 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 21 | Test stack | xUnit v3 on Microsoft Testing Platform, with Shouldly for assertions (FluentAssertions v8 moved to commercial licensing). NetArchTest.Rules for architecture tests. | Decided 2026-09-28 |
 | 22 | Solution and packages | `Rendivo.slnx` solution format; central package management; a repo `nuget.config` that restores from nuget.org only. | Decided 2026-09-28 |
 | 23 | Health checks | `/health/live` runs no checks; `/health/ready` checks SQL Server. | Decided 2026-09-28 |
-| 24 | Database creation before migrations | In Development, the API creates its database at startup if it is missing, retrying while SQL Server starts and never blocking the API. Replaced by applying EF Core migrations in milestone 1A. Chosen over a compose init container (Docker only) and a server-only readiness check (would not prove the app's database is reachable). | Decided 2026-09-28 |
+| 24 | Database creation before migrations | In Development, the API creates its database at startup if it is missing, retrying while SQL Server starts and never blocking the API. Replaced by applying EF Core migrations in milestone 1A. Chosen over a compose init container (Docker only) and a server-only readiness check (would not prove the app's database is reachable). | Replaced by #32 on 2026-10-07 |
+| 25 | Manager role | No Manager role between Owner and Staff in Phase 1 (Q-11); revisit after Phase 1. | Decided 2026-10-07 |
+| 26 | Tenant settings | The proposed § 4 values are confirmed, with one addition: the booking window must be longer than the lead time, or nothing could ever be booked. The API takes the lead time and cancellation deadline in minutes and the booking window in days. Slugs can't be changed in Phase 1, so public URLs and links in emails stay valid. | Decided 2026-10-07 |
+| 27 | Access tokens | JWTs signed with HS256, valid for 60 minutes, with no refresh tokens in Phase 1. A token carries the user's ID and email, at most one tenant with the user's role there, and a platform-admin claim. Signing in without choosing a tenant uses the oldest membership. The signing key comes from configuration and must be at least 32 bytes; Development has its own. Refresh tokens are left for the Phase 4 client, which is what would use them. | Decided 2026-10-07 |
+| 28 | Passwords | ASP.NET Core Identity's `PasswordHasher` (PBKDF2 with HMAC-SHA512 and 100,000 iterations) without the rest of Identity, whose user store doesn't fit global accounts with tenant memberships. Passwords are 8 to 128 characters with no composition rules (NIST SP 800-63B). Signing in with an unknown email still checks a password hash, so response times don't reveal which emails have accounts. | Decided 2026-10-07 |
+| 29 | Registering with an existing account | Registering a business with an email that already has an account adds the business to that account when the password matches. One onboarding endpoint serves new and existing owners. Like any sign-up form, it reveals that an email has an account; rate limiting arrives in Phase 3. | Decided 2026-10-07 |
+| 30 | Persistence boundary | Use cases reach the database through repositories and a unit of work defined in Application and implemented with EF Core in Infrastructure; an architecture test keeps EF Core out of Application. Every `ITenantOwned` entity gets a named EF Core query filter automatically, and only the sign-in membership lookup turns it off. Saving refuses changes to another tenant's records. Chosen over exposing the `DbContext` to Application: fewer types, but any handler could bypass the tenant filter. | Decided 2026-10-07 |
+| 31 | IDs and time | Entity IDs are version 7 GUIDs created in the domain. SQL Server doesn't sort `uniqueidentifier` by their time bits, so a table that grows large (Appointment in 1D) chooses its clustered index explicitly. Instants are UTC `DateTime` values in `datetime2`, marked UTC when read. Durations are stored as whole minutes, because SQL Server's `time` type stops at 24 hours. | Decided 2026-10-07 |
+| 32 | Migrations | EF Core migrations live in Infrastructure and are created with `dotnet-ef`, installed as a local tool. Development applies them at startup, creating the database if it's missing (replacing #24); other environments will apply them as a deployment step (Phase 3). `/health/ready` reports unhealthy while migrations are missing, and a test fails when the model has changes without a migration. | Decided 2026-10-07 |
+| 33 | Public tenant routes | Endpoints under `/t/{slug}` resolve the tenant in an endpoint filter, which returns `Tenant.NotFound` or `Tenant.Suspended`; there, the slug decides the tenant, not the token. Authorization runs before the filter, so a signed-in endpoint there must also check that the token names the same tenant (AUTH-010, 1D). | Decided 2026-10-07 |
+| 34 | Error codes for every error | Every error response has a `code`: business errors their own, and errors raised by the framework a general code for their status. Malformed requests are a 400 in every environment, where Development would otherwise throw and return a 500. Validation errors use the request's JSON field names. | Decided 2026-10-07 |
+| 35 | Database tests | One SQL Server per test run (an xUnit assembly fixture) with one shared, migrated database; tests use unique slugs and emails. The `RENDIVO_TEST_SQL_SERVER` variable points the tests at another server, such as LocalDB, on machines without Docker. CI keeps Testcontainers and never skips them. | Decided 2026-10-07 |
+| 36 | SQL Server client version | `Microsoft.Data.SqlClient` comes from EF Core (6.1.x), the version EF Core 10 is built against, instead of a direct reference to 7.1.0. | Decided 2026-10-07 |
 
 ---
 
@@ -126,13 +139,16 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 
 ### Phase 1 — Core booking MVP (7–9 weeks)
 
-#### 1A — Tenancy and identity (~1.5 weeks)
+#### 1A — Tenancy and identity (~1.5 weeks) — built 2026-10-07
 - `Tenant`, `User`, `TenantMembership`; platform-admin flag on `User`.
 - JWT per tenant, with a "switch tenant" endpoint.
 - `ITenantContext` from JWT claim or route slug.
 - EF Core global query filters; every tenant-owned index starts with `TenantId`.
 - Minimal onboarding: "register tenant" creates the tenant and its owner.
 - Tenant isolation tests.
+- Also built: the first EF Core migration (replacing #24), tenant settings, suspend and reactivate, a public
+  profile at `/t/{slug}`, the command/query dispatcher with validation, and a `code` on every error response.
+  Decisions #25–#36.
 
 #### 1B — Services and schedules (~1 week)
 - `Service`, `StaffMember` (`UserId` nullable), `StaffService`, `WorkingHours`, `ScheduleException`.
@@ -149,6 +165,9 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 - `BlockedUntilUtc` and `PriceAtBooking` snapshots.
 - App lock per staff member + local date; supporting index; `RowVersion` for status changes.
 - Test: 20 parallel requests for one slot, exactly one succeeds.
+- Booking endpoints go under `/t/{slug}/…`, so a suspended tenant refuses them (TEN-004); add a TEN-004 booking test.
+  Signed-in endpoints there check that the token names the slug's tenant (AUTH-010).
+- Answer Q-12 (account email verification) and Q-13 (customer accounts) before building registered-customer booking.
 
 #### 1E — Guest booking (~1.5 weeks)
 - `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
@@ -255,9 +274,9 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 
 | Entity | Scope | Key fields |
 |---|---|---|
-| Tenant | Platform | Name, Slug, TimeZoneId (IANA), LeadTime, BookingWindow, CancellationDeadline, MaxGuestBookingsPerDay |
-| User | Global (outside tenant scope) | Email (verified), PasswordHash, IsPlatformAdmin |
-| TenantMembership | Tenant | UserId, TenantId, Role |
+| Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay |
+| User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, CreatedAtUtc. Email verification is Q-12. |
+| TenantMembership | Tenant | TenantId, UserId, Role (Owner, Staff, Customer), CreatedAtUtc. Unique `(TenantId, UserId)`; an index on `UserId` alone serves sign-in, the one deliberate exception to "indexes start with `TenantId`". |
 | StaffMember | Tenant | UserId (nullable), DisplayName, IsActive |
 | Service | Tenant | Name, Duration, Buffer, Price, IsActive |
 | StaffService | Tenant | StaffMemberId, ServiceId |
@@ -269,6 +288,8 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
+
+Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`. IDs are version 7 GUIDs (#31).
 
 ---
 
@@ -300,7 +321,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 ## 11. Testing strategy
 
 - **Unit tests:** domain rules, state machine transitions, availability computation (including DST), guest-limit policy.
-- **Integration tests:** real SQL Server via Testcontainers, using `WebApplicationFactory`.
+- **Integration tests:** real SQL Server via Testcontainers, using `WebApplicationFactory`. On a machine without
+  Docker, `RENDIVO_TEST_SQL_SERVER` points them at another server, such as LocalDB (#35).
 - **Concurrency tests:** parallel bookings for the same slot; parallel guest bookings on the same day with different staff.
 - **Tenant isolation tests:** Tenant A cannot read or modify Tenant B's data.
 - **Architecture tests:** enforce Clean Architecture layer boundaries.
@@ -324,9 +346,10 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 
 1. ~~Resolve the open question on guest-limit scope.~~ Done — same business only.
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
-3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; done when CI passes on GitHub (Docker was not available locally).
-4. Design the detailed Phase 1 database schema and domain model.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one.
+3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
+4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A built 2026-10-07. Next is 1B (services and
+   schedules), which must answer Q-07 and Q-08 first.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 
 ---

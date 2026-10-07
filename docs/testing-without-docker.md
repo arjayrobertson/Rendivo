@@ -16,15 +16,16 @@ For the general guide, including running with Docker, see [CONTRIBUTING.md](../C
 | Architecture tests | ✅ | [Step 2](#step-2-run-the-automated-tests) |
 | Unit tests | ✅ | [Step 2](#step-2-run-the-automated-tests) |
 | Integration tests that don't need a database | ✅ | [Step 2](#step-2-run-the-automated-tests) |
-| Integration tests that need SQL Server | ⏭️ Skipped | Only in CI, or locally with Docker |
+| Integration tests that need SQL Server | ✅ with LocalDB, otherwise ⏭️ skipped | [Step 2](#step-2-run-the-automated-tests) |
 | API running, without a database | ✅ | [Step 3](#step-3-run-the-api-without-a-database) |
 | API running against a real SQL Server | ✅ with LocalDB | [Step 4](#step-4-run-the-api-against-sql-server-localdb) |
 | Docker image and `docker compose` stack | ❌ | Only in CI |
 | Email (Mailpit) | ❌ | Needs Docker; no feature sends email yet |
 
-**Automated tests that need SQL Server always use a Docker container** (Testcontainers). They don't use
-LocalDB. Without Docker they are *skipped*, so a passing local run doesn't prove the database-backed behavior.
-CI runs them with Docker on every pull request.
+**Automated tests that need SQL Server start a Docker container by default** (Testcontainers). Without Docker they
+are *skipped*, so a plain local run doesn't prove the database-backed behavior. Setting `RENDIVO_TEST_SQL_SERVER`
+runs them against LocalDB instead ([Step 2](#step-2-run-the-automated-tests)). CI always runs them with Docker,
+against SQL Server 2022.
 
 ## 2. Prerequisites
 
@@ -61,7 +62,7 @@ If `dotnet format` fails, run it without `--verify-no-changes` to fix the format
 dotnet test --solution Rendivo.slnx
 ```
 
-**Expected summary** (as of Phase 0):
+**Expected summary** (as of milestone 1A):
 
 ```
 Test run summary: Passed!
@@ -70,23 +71,39 @@ Test run summary: Passed!
   ...Rendivo.ArchitectureTests.dll ...         passed
   ...Rendivo.Api.IntegrationTests.dll ...      passed
 
-  total: 11
+  total: 180
   failed: 0
-  succeeded: 9
-  skipped: 2
+  succeeded: 145
+  skipped: 35
 ```
 
-The two skipped tests are expected without Docker. The output names each one and gives the reason:
+The skipped tests are the ones that need SQL Server. The output names each one and gives the reason:
 
 ```
-skipped Rendivo.Api.IntegrationTests.Health.ReadinessWithDatabaseTests.Ready_returns_healthy_when_the_database_is_reachable
+skipped Rendivo.Api.IntegrationTests.Tenants.RegisterTenantTests.A_slug_belongs_to_one_business_only
   SQL Server container could not start (is Docker running?): Docker is either not running or misconfigured. ...
-skipped Rendivo.Api.IntegrationTests.Health.DevelopmentDatabaseCreationTests.Development_startup_creates_a_missing_database_so_ready_becomes_healthy
-  SQL Server container could not start (is Docker running?): ...
 ```
 
-`failed` must be `0`. Any count of *skipped* tests above what's listed here needs a look: every test that skips
-should be one that needs SQL Server.
+`failed` must be `0`, and every skipped test must give that reason.
+
+**Run the skipped tests against LocalDB.** Set `RENDIVO_TEST_SQL_SERVER` to a connection string for the LocalDB
+server, with no database name, and run the tests again:
+
+```powershell
+$env:RENDIVO_TEST_SQL_SERVER = 'Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True'
+dotnet test --solution Rendivo.slnx
+```
+
+*bash* (Git Bash on Windows):
+
+```bash
+export RENDIVO_TEST_SQL_SERVER='Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True'
+dotnet test --solution Rendivo.slnx
+```
+
+**Expected:** `total: 180`, `succeeded: 180`, `skipped: 0`. The tests create databases named `Rendivo_Tests_…` and drop
+them when the run ends; your own `Rendivo` database isn't touched. Remove the variable (`Remove-Item Env:RENDIVO_TEST_SQL_SERVER`)
+to go back to skipping them. LocalDB needs the prerequisites in [section 2](#2-prerequisites).
 
 To list every test with its result:
 
@@ -94,13 +111,14 @@ To list every test with its result:
 dotnet test --solution Rendivo.slnx --output detailed
 ```
 
-What the tests that run without Docker cover today:
+What the tests that run without any SQL Server cover today:
 
 | Project | Tests |
 |---|---|
-| `Rendivo.ArchitectureTests` | Domain references no other layer; Application doesn't depend on Infrastructure or Api; Infrastructure doesn't depend on Api |
-| `Rendivo.Api.IntegrationTests` | `/health/live` returns 200 without a database; `/health/ready` returns 503 when SQL Server is unreachable; unknown routes return Problem Details; the OpenAPI document, Scalar page, and favicon are served |
-| `Rendivo.Domain.UnitTests`, `Rendivo.Application.UnitTests` | No tests yet |
+| `Rendivo.Domain.UnitTests` | Emails, slugs, time zones, booking policy limits, tenant registration, settings, and suspension |
+| `Rendivo.Application.UnitTests` | Sign-in, switching tenant, registering a business, resolving a slug, validation, and the dispatcher, against in-memory fakes |
+| `Rendivo.ArchitectureTests` | Layer dependencies; Application doesn't use EF Core; Domain uses only the base class library |
+| `Rendivo.Api.IntegrationTests` | Health without a database; which tokens and roles are accepted; every endpoint declares its access; the EF Core model has its migration and tenant filters; Problem Details, OpenAPI, Scalar, and favicon |
 
 The integration tests host the API in memory, so they don't need the app to be running and don't use any port.
 
@@ -133,13 +151,15 @@ curl.exe -i http://localhost:5005/does-not-exist
 
 Also open http://localhost:5005/scalar and check that the page loads with the Rendivo favicon in the browser tab.
 
-Without SQL Server, the console also shows errors from `/health/ready`, and a warning every 10 seconds or so:
-`Cannot reach SQL Server to create database Rendivo (attempt N of 12)`. After 12 attempts the API gives up and
-keeps running. Both are expected here. Stop the API with `Ctrl+C`.
+Without SQL Server, the console also shows errors from `/health/ready`, and a warning every 5 to 10 seconds:
+`Cannot reach SQL Server to apply migrations (attempt N of 12)`. After 12 attempts the API logs
+`Could not apply migrations; the API runs, but isn't ready` and keeps running. All of this is expected here, and so is
+a `500` from any endpoint that needs the database, such as `POST /tenants`. Stop the API with `Ctrl+C`.
 
 ## Step 4: Run the API against SQL Server LocalDB
 
-This checks the readiness endpoint against a real database, which the skipped test would otherwise cover.
+This runs the API against a real database, so you can try the endpoints by hand
+([CONTRIBUTING.md § 4](../CONTRIBUTING.md#try-the-endpoints)) and check readiness.
 
 **4.1 Start LocalDB:**
 
@@ -148,7 +168,7 @@ sqllocaldb start MSSQLLocalDB
 ```
 
 It prints `LocalDB instance "MSSQLLocalDB" started.` You don't need to create the database: in Development, the API
-creates it at startup if it's missing (until EF Core migrations take over in milestone 1A).
+applies the EF Core migrations at startup, creating the database if it's missing.
 
 **4.2 Point the API at LocalDB and start it.** The connection string is passed as an environment variable,
 which overrides the Docker one in `appsettings.Development.json` without changing any file:
@@ -173,8 +193,9 @@ The variable only applies to the terminal you set it in, so start the API from t
 curl.exe -i http://localhost:5005/health/ready
 ```
 
-**Expected:** `200`, body `Healthy`. On the first run, the API console shows `Created database Rendivo` shortly after
-startup, and readiness can return `503` for a few seconds while the database is being created.
+**Expected:** `200`, body `Healthy`. When there are new migrations, the API console shows
+`Applied 1 migration(s) to database Rendivo: 20261007015639_InitialCreate` shortly after startup, and readiness
+returns `503` for a few seconds until then.
 
 Repeat the other checks from [Step 3](#step-3-run-the-api-without-a-database). Their results are the same.
 
@@ -210,6 +231,7 @@ A change that touches the database, the Dockerfile, or `docker-compose.yml` is v
 
 - [ ] Step 1: build and format pass.
 - [ ] Step 2: `failed: 0`, and every skipped test is one that needs SQL Server.
+- [ ] Step 2 with `RENDIVO_TEST_SQL_SERVER`, if your change touches the database, endpoints, or authentication: `skipped: 0`, `failed: 0`.
 - [ ] Step 3: the endpoints you changed respond as expected.
 - [ ] Step 4, if your change touches the database or health checks: readiness is healthy against LocalDB.
 - [ ] Rest of the checklist in [CONTRIBUTING.md § 6](../CONTRIBUTING.md#6-before-you-commit): specification, Decision Log, no secrets, git identity, staged files.
@@ -219,10 +241,11 @@ A change that touches the database, the Dockerfile, or `docker-compose.yml` is v
 
 | Problem | Cause and fix |
 |---|---|
-| The SQL Server test **fails** instead of being skipped | The `CI` environment variable is set in your terminal, which tells the tests they're in CI, where skipping isn't allowed. Remove it: `Remove-Item Env:CI`. |
+| The SQL Server tests **fail** instead of being skipped | The `CI` environment variable is set in your terminal, which tells the tests they're in CI, where skipping isn't allowed. Remove it: `Remove-Item Env:CI`. |
+| The SQL Server tests fail to connect with `RENDIVO_TEST_SQL_SERVER` set | LocalDB isn't installed or the value has a typo; `$env:RENDIVO_TEST_SQL_SERVER` prints it. It must name the server, not a database. Remove the variable to skip those tests instead. |
 | `Connection string 'Rendivo' is not configured` | The API isn't running as Development. Start it with `dotnet run --project src/Rendivo.Api`, which uses the launch profile. |
-| `/health/ready` is `503` in Step 4 | LocalDB isn't started (`sqllocaldb info MSSQLLocalDB` shows the state), or the variable was set in a different terminal (`$env:ConnectionStrings__Rendivo` prints it). Right after the first start, wait a few seconds while the database is created. |
-| `Cannot open database "Rendivo" requested by the login` in the console | The API isn't running as Development, so it doesn't create the database. Start it with `dotnet run --project src/Rendivo.Api`. |
+| `/health/ready` is `503` in Step 4 | LocalDB isn't started (`sqllocaldb info MSSQLLocalDB` shows the state), or the variable was set in a different terminal (`$env:ConnectionStrings__Rendivo` prints it). Right after startup, wait a few seconds while migrations are applied. |
+| `Cannot open database "Rendivo" requested by the login` in the console | The API isn't running as Development, so it doesn't apply migrations. Start it with `dotnet run --project src/Rendivo.Api`. |
 | `sqllocaldb` or `sqlcmd` isn't recognized | LocalDB isn't installed. See [Prerequisites](#2-prerequisites), or skip Step 4 and rely on CI. |
 | `NU1507` or restore reaches a source other than nuget.org | `nuget.config` was changed. It must clear inherited sources and list nuget.org only. |
 | `Testing with VSTest target is no longer supported` | Run `dotnet test --solution …` or `--project …` from the repository root, so `global.json` selects Microsoft Testing Platform. |

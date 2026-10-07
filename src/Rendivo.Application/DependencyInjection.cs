@@ -1,4 +1,8 @@
+using System.Reflection;
+using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Rendivo.Application.Abstractions.Messaging;
+using Rendivo.Application.Auth;
 
 namespace Rendivo.Application;
 
@@ -6,6 +10,28 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        var assembly = typeof(DependencyInjection).Assembly;
+
+        services.AddScoped<IDispatcher, Dispatcher>();
+        services.AddScoped<SessionIssuer>();
+        services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
+        AddHandlers(services, assembly, typeof(ICommandHandler<,>));
+        AddHandlers(services, assembly, typeof(IQueryHandler<,>));
+
         return services;
+    }
+
+    private static void AddHandlers(IServiceCollection services, Assembly assembly, Type openHandlerInterface)
+    {
+        var handlers = assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false })
+            .SelectMany(type => type.GetInterfaces()
+                .Where(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == openHandlerInterface)
+                .Select(contract => (Contract: contract, Implementation: type)));
+
+        foreach (var (contract, implementation) in handlers)
+        {
+            services.AddScoped(contract, implementation);
+        }
     }
 }

@@ -1,4 +1,11 @@
+using System.Text.Json.Serialization;
+using Rendivo.Api.Auth;
+using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
+using Rendivo.Api.OpenApi;
+using Rendivo.Api.Platform;
+using Rendivo.Api.Tenancy;
+using Rendivo.Api.Tenants;
 using Rendivo.Application;
 using Rendivo.Infrastructure;
 using Scalar.AspNetCore;
@@ -10,24 +17,20 @@ builder.Services.AddSerilog((services, logger) => logger
     .ReadFrom.Configuration(builder.Configuration)
     .ReadFrom.Services(services));
 
-builder.Services.AddProblemDetails(options =>
-    options.CustomizeProblemDetails = context =>
-        context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}");
-
-builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
-{
-    document.Info.Title = "Rendivo API";
-    document.Info.Description = "Rendivo — booked for you. A multi-tenant booking platform for small service businesses.";
-    return Task.CompletedTask;
-}));
+builder.Services.AddRendivoProblemDetails();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddRendivoOpenApi();
 
 builder.Services
     .AddApplication()
-    .AddInfrastructure(builder.Configuration);
+    .AddInfrastructure(builder.Configuration)
+    .AddRendivoAuthentication(builder.Configuration)
+    .AddRendivoTenancy();
 
 if (builder.Environment.IsDevelopment())
 {
-    builder.Services.AddDevelopmentDatabaseCreation(builder.Configuration);
+    builder.Services.AddDevelopmentDatabaseMigration();
 }
 
 var app = builder.Build();
@@ -35,13 +38,22 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseSerilogRequestLogging();
+app.UseAuthentication();
+app.UseAuthorization();
 
-app.MapStaticAssets();
-app.MapOpenApi();
+// Every endpoint states who may call it; EndpointAccessTests fails for one that doesn't.
+app.MapStaticAssets().AllowAnonymous();
+app.MapOpenApi().AllowAnonymous();
 app.MapScalarApiReference(options => options
-    .WithTitle("Rendivo API")
-    .WithFavicon("/favicon.svg"));
+        .WithTitle("Rendivo API")
+        .WithFavicon("/favicon.svg")
+        .AddPreferredSecuritySchemes([OpenApiSetup.BearerScheme])
+        .EnablePersistentAuthentication())
+    .AllowAnonymous();
 
 app.MapHealthEndpoints();
+app.MapAuthEndpoints();
+app.MapTenantEndpoints();
+app.MapPlatformEndpoints();
 
 app.Run();

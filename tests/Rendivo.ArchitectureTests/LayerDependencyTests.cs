@@ -46,6 +46,35 @@ public class LayerDependencyTests
         result.FailingTypeNames.ShouldBeNull();
     }
 
+    /// <summary>
+    /// Use cases reach the database only through repositories, so only Infrastructure can turn off the tenant
+    /// query filter, and it does so in one named place (TEN-003, TEN-005).
+    /// </summary>
+    [Fact]
+    [Trait("Rule", "TEN-003")]
+    public void Application_does_not_use_entity_framework()
+    {
+        var result = Types.InAssembly(Application)
+            .ShouldNot()
+            .HaveDependencyOn("Microsoft.EntityFrameworkCore")
+            .GetResult();
+
+        result.FailingTypeNames.ShouldBeNull();
+        Application.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .ShouldNotContain(name => name != null && name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Domain_uses_only_the_base_class_library()
+    {
+        var references = Domain.GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .Where(name => !name.StartsWith("System", StringComparison.Ordinal) && name != "netstandard");
+
+        references.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Infrastructure_does_not_depend_on_api()
     {

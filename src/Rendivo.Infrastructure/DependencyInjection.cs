@@ -1,6 +1,12 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Rendivo.Application.Abstractions.Authentication;
+using Rendivo.Application.Abstractions.Data;
+using Rendivo.Application.Tenants;
+using Rendivo.Application.Users;
+using Rendivo.Infrastructure.Authentication;
 using Rendivo.Infrastructure.Database;
 using Rendivo.Infrastructure.Health;
 
@@ -13,38 +19,38 @@ public static class DependencyInjection
     /// <summary>Tag for checks that must pass before the API receives traffic.</summary>
     public const string ReadyTag = "ready";
 
+    /// <summary>
+    /// Adds the database, repositories, and password hashing. The host registers the
+    /// <see cref="Application.Abstractions.Tenancy.ITenantContext"/> the database filters by.
+    /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = GetConnectionString(configuration);
+        var connectionString = configuration.GetConnectionString(ConnectionStringName)
+            ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
+
+        services.AddDbContext<RendivoDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<RendivoDbContext>());
+        services.AddScoped<ITenantRepository, TenantRepository>();
+        services.AddScoped<ITenantMembershipRepository, TenantMembershipRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
+
+        services.AddSingleton<IPasswordHasher, PasswordHasher>();
+        services.TryAddSingleton(TimeProvider.System);
 
         services.AddHealthChecks()
-            .AddCheck(
-                "sqlserver",
-                new SqlServerHealthCheck(connectionString),
-                tags: [ReadyTag],
-                timeout: TimeSpan.FromSeconds(5));
+            .AddCheck<DatabaseHealthCheck>("database", tags: [ReadyTag], timeout: TimeSpan.FromSeconds(5));
 
         return services;
     }
 
     /// <summary>
-    /// Creates the database at startup if it doesn't exist. For Development only, until EF Core migrations
-    /// replace it in milestone 1A.
+    /// Applies EF Core migrations at startup, creating the database if it's missing. For Development only; other
+    /// environments apply migrations as a deployment step.
     /// </summary>
-    public static IServiceCollection AddDevelopmentDatabaseCreation(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddDevelopmentDatabaseMigration(this IServiceCollection services)
     {
-        var connectionString = GetConnectionString(configuration);
-
-        services.AddHostedService(provider => new DevelopmentDatabaseCreator(
-            connectionString,
-            provider.GetRequiredService<ILogger<DevelopmentDatabaseCreator>>()));
+        services.AddHostedService<DevelopmentDatabaseMigrator>();
 
         return services;
     }
-
-    private static string GetConnectionString(IConfiguration configuration) =>
-        configuration.GetConnectionString(ConnectionStringName)
-            ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 }

@@ -1,0 +1,10 @@
+namespace Rendivo.Application.Abstractions.Data;
+
+/// <summary>Saves the changes made through the repositories in one transaction.</summary>
+public interface IUnitOfWork
+{
+    /// <exception cref="UniqueConstraintException">
+    /// A unique index rejected the change, for example because a simultaneous request took the same slug first.
+    /// </exception>
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+}

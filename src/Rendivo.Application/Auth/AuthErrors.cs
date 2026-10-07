@@ -1,0 +1,17 @@
+using Rendivo.Domain.Common;
+
+namespace Rendivo.Application.Auth;
+
+/// <summary>Authentication error codes from docs/specification.md § 8.</summary>
+public static class AuthErrors
+{
+    /// <summary>Never says whether the email has an account (AUTH-007).</summary>
+    public static readonly Error InvalidCredentials = Error.Unauthorized(
+        "Auth.InvalidCredentials", "That email and password don't match an account.");
+
+    public static readonly Error Unauthenticated = Error.Unauthorized(
+        "Auth.Unauthenticated", "Please sign in to continue.");
+
+    public static readonly Error NotAMember = Error.Forbidden(
+        "Auth.NotAMember", "Your account doesn't have access to this business.");
+}

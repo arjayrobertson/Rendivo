@@ -7,14 +7,27 @@
 **Rendivo — booked for you.** A multi-tenant booking platform for small service businesses such as clinics,
 dental offices, and salons.
 
-> **Status:** Phase 0 (foundation). The solution builds, tests, and runs; booking features arrive in Phase 1.
-> See the [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
+> **Status:** Phase 1 in progress. Milestone 1A (tenancy and identity) is built; services, availability, and
+> booking follow in milestones 1B–1E. See the [plan](docs/planning/rendivo-planning-thread.md) and the
+> [specification](docs/specification.md).
+
+## What works today
+
+- **Register a business** and become its owner; one account can own or join several businesses.
+- **Sign in** for a token that acts in one business, and **switch** to another you belong to.
+- **Public pages** at `/t/{slug}`, which return `Tenant.NotFound` or `Tenant.Suspended` when they should.
+- **Business settings** for owners: time zone, lead time, booking window, cancellation deadline, guest limit.
+- **Suspend and reactivate businesses**, for Rendivo operators.
+
+Tenant isolation is enforced in layers: tokens name one tenant, EF Core query filters limit every query on
+tenant-owned data, saving refuses another tenant's records, and tests cover each layer.
 
 ## Tech stack
 
-- .NET 10, ASP.NET Core Minimal APIs, Clean Architecture
-- SQL Server, EF Core (from Phase 1)
-- Serilog, RFC 7807 Problem Details, health checks, OpenAPI with Scalar
+- .NET 10, ASP.NET Core Minimal APIs, Clean Architecture with a custom command/query dispatcher
+- SQL Server, EF Core 10 (migrations, named query filters for tenant isolation)
+- JWT bearer authentication, FluentValidation
+- Serilog, RFC 7807 Problem Details with a stable error `code`, health checks, OpenAPI with Scalar
 - xUnit v3, Shouldly, Testcontainers, NetArchTest
 - Docker Compose (SQL Server, Mailpit), GitHub Actions
 
@@ -51,7 +64,8 @@ The API reference opens at http://localhost:5005/scalar.
 dotnet test --solution Rendivo.slnx
 ```
 
-Integration tests start SQL Server with Testcontainers. Without Docker they are skipped locally; in CI they must pass.
+Integration tests start SQL Server with Testcontainers. Without Docker they are skipped locally, or run against
+another SQL Server such as LocalDB when `RENDIVO_TEST_SQL_SERVER` is set; in CI they must pass.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide to running, checking, and testing before you commit.
 

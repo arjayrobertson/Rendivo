@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-09-28 · **Implemented through:** Phase 0 (foundation only; no business rules implemented yet)
+**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1A (tenancy and identity)
 
 ---
 
@@ -53,6 +53,8 @@ The same ID appears in three places, so searching for it finds everything relate
 - this document
 - the code that enforces it, in a comment only where the link is not obvious
 - the tests that verify it: `[Trait("Rule", "BKG-004")]`
+
+Tests of a feature as a whole may also carry its ID: `[Trait("Feature", "F-020")]`.
 
 ### 1.3 How to update this document
 
@@ -101,6 +103,10 @@ Guides only describe items with status **Implemented**.
 | Booking window | The furthest ahead an appointment can be booked. |
 | Cancellation deadline | How long before the start a cancellation is still on time. Later cancellations are *late*. |
 | One-time code | A short code emailed to a guest to verify their email before a booking is confirmed. |
+| Account | A Rendivo user: an email and password. Accounts are global; one account can belong to several tenants. |
+| Membership | An account's role (Owner, Staff, or Customer) in one tenant. |
+| Access token | What a signed-in client sends with each request. It names the account, and at most one tenant with the account's role there. |
+| Platform admin | A Rendivo operator. Manages tenants, never the data inside them. |
 
 ---
 
@@ -113,9 +119,11 @@ Guides only describe items with status **Implemented**.
 | Owner | One tenant | Created when the tenant registers; further owners assigned by an owner (proposed) |
 | Staff | One tenant, own schedule | Owner |
 | Customer | Own bookings at one tenant | Self (booking or registering) |
-| Platform admin | All tenants | Rendivo operators only; a flag on the user, not a tenant role |
+| Platform admin | All tenants | Rendivo operators only, directly in the database; a flag on the user, not a tenant role. No endpoint grants or removes it. |
 
 A user can belong to several tenants with a different role in each. A signed-in user acts in one tenant at a time; switching tenant issues a new token (`AUTH-003`).
+
+There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be reconsidered after Phase 1.
 
 ### 3.2 Permission matrix
 
@@ -123,7 +131,9 @@ A user can belong to several tenants with a different role in each. A signed-in 
 
 | Action | Owner | Staff | Customer | Guest | Platform admin |
 |---|---|---|---|---|---|
-| Change tenant settings (§ 4) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Register a new business, becoming its owner | ✅ | ✅ | ✅ | ✅ | ✅ |
+| View a business's public profile | ✅ | ✅ | ✅ | ✅ | ✅ |
+| View and change tenant settings (§ 4) | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Create, edit, deactivate services | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Add, edit, deactivate staff | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Assign services to staff | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -149,14 +159,19 @@ Set by an owner. Changes apply to new bookings and changes made afterwards; exis
 
 | Setting | Type | Default | Allowed values | Rules |
 |---|---|---|---|---|
-| `Name` | text | — (required) | 1–100 characters (proposed) | — |
-| `Slug` | text | from name | lowercase letters, digits, hyphens; unique across Rendivo | `TEN-002` |
-| `TimeZoneId` | IANA time zone | `Asia/Manila` (proposed) | any IANA ID supported by .NET | `TIME-002` |
-| `LeadTime` | duration | 2 hours | 0 to 30 days (proposed) | `BKG-005` |
-| `BookingWindow` | duration | 60 days | 1 to 365 days (proposed) | `BKG-006` |
-| `CancellationDeadline` | duration | 24 hours (proposed) | 0 to 30 days (proposed) | `BKG-010` |
-| `MaxGuestBookingsPerDay` | integer | 1 | 0 to 10 (proposed); 0 disables guest booking | `GST-003`, `GST-004` |
+| `Name` | text | — (required) | 1–100 characters, trimmed | — |
+| `Slug` | text | made from the name | 3–50 lowercase letters, digits, and single hyphens, starting and ending with a letter or digit; unique across Rendivo. Chosen at registration; can't be changed in Phase 1. | `TEN-002` |
+| `TimeZoneId` | IANA time zone | `Asia/Manila` | any IANA ID, such as `America/New_York`; Windows IDs are rejected | `TIME-002` |
+| `LeadTime` | duration | 2 hours | 0 to 30 days, in whole minutes | `BKG-005` |
+| `BookingWindow` | duration | 60 days | 1 to 365 days, in whole days; longer than `LeadTime` | `BKG-006` |
+| `CancellationDeadline` | duration | 24 hours | 0 to 30 days, in whole minutes | `BKG-010` |
+| `MaxGuestBookingsPerDay` | integer | 1 | 0 to 10; 0 disables guest booking | `GST-003`, `GST-004` |
 | `SlotInterval` | duration | 15 minutes (proposed) | ❓ Q-01 | `AVL-004` |
+
+In the API, `GET` and `PUT /tenant/settings` express `LeadTime` and `CancellationDeadline` in minutes
+(`leadTimeMinutes`, `cancellationDeadlineMinutes`) and `BookingWindow` in days (`bookingWindowDays`). A `PUT` replaces
+every setting except `Slug`, so each one is required; a missing one is a validation error rather than a 0.
+`SlotInterval` can't be set yet; it arrives when Q-01 is answered in 1C.
 
 ---
 
@@ -165,13 +180,14 @@ Set by an owner. Changes apply to new bookings and changes made afterwards; exis
 | ID | Feature | For | Phase | Status | Rules |
 |---|---|---|---|---|---|
 | **Platform** | | | | | |
-| F-001 | Register a new business (creates tenant and owner) | Public | 1A | Planned | `TEN-001`, `TEN-002` |
-| F-002 | Suspend and reactivate tenants | Platform admin | 1A | Planned | `TEN-004` |
+| F-001 | Register a new business (creates tenant and owner) | Public | 1A | Implemented | `TEN-001`, `TEN-002`, `AUTH-009` |
+| F-002 | Suspend and reactivate tenants | Platform admin | 1A | Implemented | `TEN-004` |
+| F-003 | View a business's public profile (name, slug, time zone) | Public | 1A | Implemented | `AUTH-004`, `TEN-004`, `TEN-006` |
 | **Identity** | | | | | |
-| F-010 | Sign in and receive a tenant-scoped token | All users | 1A | Planned | `AUTH-001`–`AUTH-003` |
-| F-011 | Switch between tenants | Users in several tenants | 1A | Planned | `AUTH-003` |
+| F-010 | Sign in and receive a tenant-scoped token | All users | 1A | Implemented | `AUTH-001`–`AUTH-003`, `AUTH-006`–`AUTH-008` |
+| F-011 | Switch between tenants | Users in several tenants | 1A | Implemented | `AUTH-003` |
 | **Owner** | | | | | |
-| F-020 | Manage tenant settings | Owner | 1A | Planned | § 4 |
+| F-020 | Manage tenant settings (`SlotInterval` arrives in 1C) | Owner | 1A | Implemented | § 4 |
 | F-021 | Manage services | Owner | 1B | Planned | `SVC-001`–`SVC-004` |
 | F-022 | Manage staff and the services they offer | Owner | 1B | Planned | `SVC-005`–`SVC-007` |
 | F-023 | Set staff working hours | Owner | 1B | Planned | `SCH-001`–`SCH-003` |
@@ -201,23 +217,27 @@ Set by an owner. Changes apply to new bookings and changes made afterwards; exis
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| TEN-001 | Registering a business creates a tenant and makes the registering user its owner. | 1A | Planned |
-| TEN-002 | A tenant's slug is unique across Rendivo and is used in public URLs. | 1A | Planned |
-| TEN-003 | Every tenant-owned record has a `TenantId`. Every query on tenant-owned data is limited to the current tenant. | 1A | Planned |
-| TEN-004 | A suspended tenant cannot receive new bookings, and its public endpoints return `Tenant.Suspended`. Existing data is kept. | 1A | Planned |
-| TEN-005 | No user, including a platform admin, can read or change another tenant's data through the API. | 1A | Planned |
-| TEN-006 | A request for an unknown slug returns `Tenant.NotFound`. | 1A | Planned |
+| TEN-001 | Registering a business creates a tenant with the default settings (§ 4) and makes the registering user its owner. If the email already has an account, the business is added to that account, which requires its password. | 1A | Implemented |
+| TEN-002 | A tenant's slug is unique across Rendivo and is used in public URLs. It is chosen at registration, or made from the business name, and can't be changed in Phase 1. | 1A | Implemented |
+| TEN-003 | Every tenant-owned record has a `TenantId`. Every query on tenant-owned data is limited to the current tenant, and every index on it starts with `TenantId`. | 1A | Implemented |
+| TEN-004 | A suspended tenant cannot receive new bookings, and its public endpoints return `Tenant.Suspended`. Existing data is kept, and its members can still sign in. | 1A | Implemented |
+| TEN-005 | No user, including a platform admin, can read or change another tenant's data through the API. | 1A | Implemented |
+| TEN-006 | A request for an unknown slug returns `Tenant.NotFound`. | 1A | Implemented |
 
 ### 6.2 Identity and access (AUTH)
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| AUTH-001 | User accounts are global; a user can hold memberships in several tenants with a different role in each. | 1A | Planned |
-| AUTH-002 | A signed-in user's token names exactly one tenant and their role in it. | 1A | Planned |
-| AUTH-003 | Switching tenant issues a new token; it is only allowed for tenants the user is a member of. | 1A | Planned |
-| AUTH-004 | Public and guest endpoints identify the tenant by the slug in the URL (`/t/{slug}/…`). | 1A | Planned |
+| AUTH-001 | User accounts are global; a user can hold memberships in several tenants with a different role in each. | 1A | Implemented |
+| AUTH-002 | A signed-in user's token names exactly one tenant and their role in it, or no tenant if the user has no memberships (for example, a platform admin). Signing in without choosing a tenant uses the user's oldest membership. | 1A | Implemented |
+| AUTH-003 | Switching tenant issues a new token; it is only allowed for tenants the user is a member of. | 1A | Implemented |
+| AUTH-004 | Public and guest endpoints identify the tenant by the slug in the URL (`/t/{slug}/…`), in any letter case. | 1A | Implemented |
 | AUTH-005 | Where access depends on ownership (for example a staff member's own time off), it is checked against the record, not only the role. | 1B | Planned |
-| AUTH-006 | Emails are compared after trimming and lowercasing. | 1A | Planned |
+| AUTH-006 | Emails are compared after trimming and lowercasing. | 1A | Implemented |
+| AUTH-007 | Signing in needs the account's email and password. A failed attempt doesn't reveal whether the email has an account: the error is the same, and the same password-checking work is done. | 1A | Implemented |
+| AUTH-008 | Signed-in endpoints need a valid, unexpired access token, sent as `Authorization: Bearer <token>`. Tokens expire after the access token lifetime (§ 9); without a valid one, requests fail with `Auth.Unauthenticated`. | 1A | Implemented |
+| AUTH-009 | A new account's password is 8 to 128 characters, with no other composition rules. Passwords are stored only as salted PBKDF2 hashes. | 1A | Implemented |
+| AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant. | 1D | Planned |
 
 ### 6.3 Services and staff (SVC)
 
@@ -309,7 +329,7 @@ Set by an owner. Changes apply to new bookings and changes made afterwards; exis
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| TIME-001 | All instants are stored and returned in UTC. | 1A | Planned |
+| TIME-001 | All instants are stored and returned in UTC. In JSON they end in `Z`, for example `2026-10-07T09:30:00Z`. | 1A | Implemented |
 | TIME-002 | Each tenant has one IANA time zone. Working hours, "today", local dates, and the guest limit's "same day" use it. | 1B | Planned |
 | TIME-003 | On days with a daylight saving change, local times that do not exist are skipped, and local times that occur twice are offered once (the first occurrence). | 1C | Planned |
 
@@ -333,6 +353,7 @@ These are the promises the system makes when requests happen at the same time. E
 | CON-002 | Simultaneous guest bookings cannot together exceed `MaxGuestBookingsPerDay`, even with different staff members. | App lock on `(TenantId, NormalizedEmail, local date)` | 1E | Planned |
 | CON-003 | Locks are always acquired in the order guest → staff, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Planned |
 | CON-004 | Two conflicting status changes on the same appointment cannot both succeed. | `RowVersion` | 1D | Planned |
+| CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
 
 ---
 
@@ -340,10 +361,19 @@ These are the promises the system makes when requests happen at the same time. E
 
 Returned as RFC 7807 Problem Details with the code in the `code` extension. Clients should use the **code**, not the HTTP status or the message, to decide what to do. *User message* is suggested wording for clients and guides.
 
+Every error response has a code. An error without a specific code below gets a general one for its status:
+`BadRequest` (400), `Auth.Unauthenticated` (401), `Auth.Forbidden` (403), `NotFound` (404), `MethodNotAllowed` (405),
+`Conflict` (409), `UnsupportedMediaType` (415), `RateLimited` (429), or `ServerError` (500 and above).
+
 | Code | HTTP | When | User message | Rule |
 |---|---|---|---|---|
 | `Tenant.NotFound` | 404 | Unknown slug | "We couldn't find this business." | TEN-006 |
 | `Tenant.Suspended` | 403 | Tenant is suspended | "This business isn't taking bookings right now." | TEN-004 |
+| `Tenant.SlugTaken` | 409 | Registering with a slug another business has | "That web address is already taken. Please choose another." | TEN-002, CON-005 |
+| `Auth.InvalidCredentials` | 401 | Wrong email or password, when signing in or when registering a business for an existing account | "That email and password don't match an account." | AUTH-007, TEN-001 |
+| `Auth.Unauthenticated` | 401 | No access token, or one that is invalid or expired | "Please sign in to continue." | AUTH-008 |
+| `Auth.NotAMember` | 403 | Signing in or switching to a business the account doesn't belong to | "Your account doesn't have access to this business." | AUTH-003 |
+| `Auth.Forbidden` | 403 | Signed in, but the role isn't allowed to do this (§ 3.2) | "You don't have permission to do that." | — |
 | `Booking.SlotUnavailable` | 409 | Slot overlaps an active appointment or was just taken | "That time was just booked. Please pick another." | BKG-002, BKG-009 |
 | `Booking.OutsideWorkingHours` | 422 | Not within working hours | "That time isn't available." | BKG-001 |
 | `Booking.StaffUnavailable` | 422 | Overlaps time off | "That staff member is away at that time." | BKG-003 |
@@ -361,23 +391,29 @@ Returned as RFC 7807 Problem Details with the code in the `code` extension. Clie
 | `Guest.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
 | `Guest.BookingExpired` | 410 | Pending booking expired before verification | "This booking expired. Please book again." | GST-009 |
 | `RateLimited` | 429 | Too many requests | "Please wait a moment and try again." | GST-010 |
-| `Validation` | 400 | Request fails validation; field errors in `errors` | Field-specific | — |
+| `Validation` | 400 | Request fails validation; field errors in `errors`, keyed by the request's JSON field names | Field-specific | — |
+| `BadRequest` | 400 | The request can't be read, for example invalid JSON | "Something went wrong with that request. Please try again." | — |
+| `Conflict` | 409 | A simultaneous request changed the same data first, for example creating the same account. Retrying gets the specific error, if there is one. | "This conflicts with a change that was just made. Please try again." | — |
+| `NotFound` | 404 | No endpoint at that URL | "We couldn't find that page." | — |
+| `ServerError` | 500 | Unexpected error | "Something went wrong on our side. Please try again." | — |
 
 ---
 
 ## 9. System defaults and limits
 
-Values not set per tenant. All are **(proposed)** until confirmed in the listed milestone.
+Values not set per tenant. Values marked **(proposed)** are confirmed in the listed milestone.
 
 | Setting | Value | Confirm in | Rule |
 |---|---|---|---|
-| Pending booking lifetime (`PendingExpiresAt`) | 15 minutes | 1E | GST-002, GST-009 |
-| One-time code length | 6 digits | 1E | GST-008 |
-| One-time code lifetime | 10 minutes (must not exceed the pending lifetime) | 1E | GST-008 |
-| Wrong code attempts before lock | 5 | 1E | GST-008 |
-| Code sends per email | 3 per 15 minutes | 1E | GST-010 |
-| Code sends per IP address | 10 per 15 minutes | 1E | GST-010 |
-| Currency | PHP | 1B | SVC-001 |
+| Access token lifetime | 60 minutes | 1A | AUTH-008 |
+| Password length | 8 to 128 characters | 1A | AUTH-009 |
+| Pending booking lifetime (`PendingExpiresAt`) | 15 minutes (proposed) | 1E | GST-002, GST-009 |
+| One-time code length | 6 digits (proposed) | 1E | GST-008 |
+| One-time code lifetime | 10 minutes, and no longer than the pending lifetime (proposed) | 1E | GST-008 |
+| Wrong code attempts before lock | 5 (proposed) | 1E | GST-008 |
+| Code sends per email | 3 per 15 minutes (proposed) | 1E | GST-010 |
+| Code sends per IP address | 10 per 15 minutes (proposed) | 1E | GST-010 |
+| Currency | PHP (proposed) | 1B | SVC-001 |
 
 ---
 
@@ -390,6 +426,11 @@ Values not set per tenant. All are **(proposed)** until confirmed in the listed 
 - Guest limits across different businesses (decided: same business only).
 - The guest limit is a policy, not a security control: a person can use a different email address.
 - Multiple currencies.
+- Refresh tokens. A session lasts one access token (§ 9); then the user signs in again. A change to someone's
+  memberships or role takes effect when they next sign in or switch tenant.
+- Changing a tenant's slug after registration (Phase 1).
+- Verifying an account's email address (Q-12).
+- Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
 
 ---
 
@@ -409,7 +450,9 @@ Each question names the milestone where it must be answered. When resolved, reco
 | Q-08 | What happens to future appointments when a staff member or service is deactivated? | Deactivation is blocked while future active appointments exist | 1B | Open |
 | Q-09 | Can Completed or No-show be set before the appointment starts? | No: Completed and No-show only after `StartUtc` | 1D | Open |
 | Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Open |
-| Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Open |
+| Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
+| Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Open |
+| Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Open |
 
 ---
 
@@ -419,6 +462,9 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-07 | Milestone 1A implemented: F-001, F-002, F-010, F-011, F-020; rules TEN-001 to TEN-006, AUTH-001 to AUTH-004, AUTH-006, TIME-001. Rules refined while implementing: TEN-001 (an existing account adds a business with its password), TEN-002 (slug made from the name, can't change in Phase 1), TEN-003 (indexes start with `TenantId`), TEN-004 (members can still sign in), AUTH-002 (a token names no tenant when the user has no memberships; the oldest membership is the default), AUTH-004 (slugs match in any letter case), TIME-001 (JSON format). |
+| 2026-10-07 | Added F-003 (public profile), AUTH-007 to AUTH-009 (Implemented), AUTH-010 (Planned, 1D), CON-005 (Implemented); error codes `Tenant.SlugTaken`, `Auth.InvalidCredentials`, `Auth.Unauthenticated`, `Auth.NotAMember`, `Auth.Forbidden`, `BadRequest`, `Conflict`, `NotFound`, `ServerError`, and a general code for every other error status; § 9 access token lifetime and password length; § 10 limitations for sessions, slugs, email verification, and rate limiting. |
+| 2026-10-07 | Confirmed the proposed § 4 values for 1A: `Name` length, default `TimeZoneId`, and the ranges of `LeadTime`, `BookingWindow`, `CancellationDeadline`, and `MaxGuestBookingsPerDay`, with the `CancellationDeadline` default; added that `BookingWindow` must be longer than `LeadTime`. Q-11 resolved: no Manager role in Phase 1. Opened Q-12 (account email verification) and Q-13 (customer accounts). |
 | 2026-09-28 | Phase 0 fix: in Development, the API creates its database at startup if it is missing (until EF Core migrations in 1A), so `/health/ready` is healthy against a fresh SQL Server. No rules, features, settings, or error codes changed status. |
 | 2026-09-28 | Phase 0: API foundation added (Problem Details for errors, `/health/live` and `/health/ready`, OpenAPI with Scalar). No rules, features, settings, or error codes changed status. |
 | 2026-09-28 | Document created from the planning thread. All features and rules are Planned. Open questions Q-01 to Q-11 recorded. |
