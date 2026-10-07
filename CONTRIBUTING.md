@@ -137,6 +137,10 @@ Booking pages read **GET /t/{slug}/services**, **GET /t/{slug}/staff**, and
 slots once they offer the service (**PUT /staff/{id}/services**) and have working hours on that day
 (**PUT /staff/{id}/working-hours**).
 
+Owners book with **POST /appointments**, giving a `startUtc` from availability and the customer's name and email;
+then **POST /appointments/{id}/reschedule**, **/cancel**, **/complete**, or **/no-show**. Send the appointment's
+`version` with a change to make it fail if someone else changed the appointment first.
+
 To act as a staff member, add one with **POST /staff**, create their invitation with
 **POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
 email and password. The response is the staff member's session.

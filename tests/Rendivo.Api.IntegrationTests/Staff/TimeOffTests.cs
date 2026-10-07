@@ -27,13 +27,15 @@ public class TimeOffTests(SqlServerFixture sqlServer)
             endUtc = start.AddDays(3),
             reason = " Conference ",
         }, staff.AccessToken);
-        var timeOff = await added.ReadAsync<TimeOffResponse>();
+        var addedResponse = await added.ReadAsync<AddedTimeOffResponse>();
+        var timeOff = addedResponse.TimeOff;
         var listed = await (await client.SendAsync(HttpMethod.Get, path, token: staff.AccessToken)).ReadAsync<List<TimeOffResponse>>();
         var removed = await client.SendAsync(HttpMethod.Delete, $"{path}/{timeOff.Id}", token: staff.AccessToken);
         var afterRemoval = await (await client.SendAsync(HttpMethod.Get, path, token: staff.AccessToken)).ReadAsync<List<TimeOffResponse>>();
 
         added.StatusCode.ShouldBe(HttpStatusCode.Created);
         timeOff.ShouldBe(new TimeOffResponse(timeOff.Id, staffMember.Id, start, start.AddDays(3), "Conference"));
+        addedResponse.OverlappingAppointments.ShouldBeEmpty();
         listed.ShouldBe([timeOff]);
         removed.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         afterRemoval.ShouldBeEmpty();
@@ -51,13 +53,13 @@ public class TimeOffTests(SqlServerFixture sqlServer)
         var path = $"/staff/{colleague.Id}/time-off";
         var colleaguesTimeOff = await (await client.SendAsync(
             HttpMethod.Post, path, new { startUtc = StartOfThisMonth.AddMonths(1), endUtc = StartOfThisMonth.AddMonths(1).AddHours(4) }, owner.AccessToken))
-            .ReadAsync<TimeOffResponse>();
+            .ReadAsync<AddedTimeOffResponse>();
 
         var responses = new[]
         {
             await client.SendAsync(HttpMethod.Post, path, new { startUtc = StartOfThisMonth.AddMonths(2), endUtc = StartOfThisMonth.AddMonths(2).AddHours(1) }, staff.AccessToken),
             await client.SendAsync(HttpMethod.Get, path, token: staff.AccessToken),
-            await client.SendAsync(HttpMethod.Delete, $"{path}/{colleaguesTimeOff.Id}", token: staff.AccessToken),
+            await client.SendAsync(HttpMethod.Delete, $"{path}/{colleaguesTimeOff.TimeOff.Id}", token: staff.AccessToken),
         };
 
         foreach (var response in responses)
@@ -129,9 +131,9 @@ public class TimeOffTests(SqlServerFixture sqlServer)
         var second = await client.CreateStaffMemberAsync(owner.AccessToken);
         var timeOff = await (await client.SendAsync(
             HttpMethod.Post, $"/staff/{first.Id}/time-off", new { startUtc = StartOfThisMonth, endUtc = StartOfThisMonth.AddDays(1) }, owner.AccessToken))
-            .ReadAsync<TimeOffResponse>();
+            .ReadAsync<AddedTimeOffResponse>();
 
-        var response = await client.SendAsync(HttpMethod.Delete, $"/staff/{second.Id}/time-off/{timeOff.Id}", token: owner.AccessToken);
+        var response = await client.SendAsync(HttpMethod.Delete, $"/staff/{second.Id}/time-off/{timeOff.TimeOff.Id}", token: owner.AccessToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await response.ProblemCodeAsync()).ShouldBe("TimeOff.NotFound");

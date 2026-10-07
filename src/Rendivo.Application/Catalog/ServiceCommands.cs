@@ -2,6 +2,7 @@ using FluentValidation;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Application.Booking;
 using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
 
@@ -87,8 +88,11 @@ internal sealed class UpdateServiceCommandHandler(IServiceRepository services, I
     }
 }
 
-internal sealed class SetServiceActiveCommandHandler(IServiceRepository services, IUnitOfWork unitOfWork)
-    : ICommandHandler<SetServiceActiveCommand, ServiceResponse>
+internal sealed class SetServiceActiveCommandHandler(
+    IServiceRepository services,
+    IAppointmentRepository appointments,
+    IUnitOfWork unitOfWork,
+    TimeProvider timeProvider) : ICommandHandler<SetServiceActiveCommand, ServiceResponse>
 {
     public async Task<Result<ServiceResponse>> Handle(SetServiceActiveCommand command, CancellationToken cancellationToken)
     {
@@ -101,6 +105,10 @@ internal sealed class SetServiceActiveCommandHandler(IServiceRepository services
         if (command.IsActive)
         {
             service.Activate();
+        }
+        else if (await appointments.AnyActiveUpcomingAsync(null, service.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+        {
+            return ServiceErrors.HasUpcomingAppointments;
         }
         else
         {

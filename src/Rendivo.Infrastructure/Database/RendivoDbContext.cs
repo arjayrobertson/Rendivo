@@ -1,11 +1,14 @@
+using System.Data;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Domain.Booking;
 using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
+using Rendivo.Domain.Customers;
 using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
@@ -39,12 +42,36 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
 
     public DbSet<StaffInvitation> StaffInvitations => Set<StaffInvitation>();
 
+    public DbSet<Customer> Customers => Set<Customer>();
+
+    public DbSet<Appointment> Appointments => Set<Appointment>();
+
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved
     // after this context was created (public routes resolve it from the slug). No tenant matches no rows.
     private Guid? CurrentTenantId => tenantContext.TenantId;
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken) =>
         await SaveChangesAsync(cancellationToken);
+
+    async Task<Result<T>> IUnitOfWork.InTransactionAsync<T>(
+        Func<CancellationToken, Task<Result<T>>> work,
+        CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is not null)
+        {
+            return await work(cancellationToken);
+        }
+
+        // Disposing without committing rolls back, including when the work throws.
+        await using var transaction = await Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var result = await work(cancellationToken);
+        if (result.IsSuccess)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return result;
+    }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

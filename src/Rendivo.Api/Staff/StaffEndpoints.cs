@@ -159,8 +159,10 @@ internal static class StaffEndpoints
         staff.MapPost("/{staffMemberId:guid}/time-off", AddTimeOff)
             .WithName("AddTimeOff")
             .WithSummary("Add time off")
-            .WithDescription("Owners add anyone's; staff add their own. It may span several days.")
-            .Produces<TimeOffResponse>(StatusCodes.Status201Created)
+            .WithDescription(
+                "Owners add anyone's; staff add their own. It may span several days. Appointments inside it aren't "
+                + "cancelled; the response lists them so they can be moved or cancelled.")
+            .Produces<AddedTimeOffResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesAuthProblems();
@@ -230,7 +232,7 @@ internal static class StaffEndpoints
 
     private static async Task<IResult> AddTimeOff(Guid staffMemberId, TimeOffRequest request, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Send(new AddTimeOffCommand(staffMemberId, request.StartUtc, request.EndUtc, request.Reason), cancellationToken))
-            .ToHttpResult(added => TypedResults.Created($"/staff/{staffMemberId}/time-off/{added.Id}", added));
+            .ToHttpResult(added => TypedResults.Created($"/staff/{staffMemberId}/time-off/{added.TimeOff.Id}", added));
 
     private static async Task<IResult> RemoveTimeOff(Guid staffMemberId, Guid timeOffId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Send(new RemoveTimeOffCommand(staffMemberId, timeOffId), cancellationToken))

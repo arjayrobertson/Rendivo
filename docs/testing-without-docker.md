@@ -62,7 +62,7 @@ If `dotnet format` fails, run it without `--verify-no-changes` to fix the format
 dotnet test --solution Rendivo.slnx
 ```
 
-**Expected summary** (as of milestone 1C):
+**Expected summary** (as of milestone 1D):
 
 ```
 Test run summary: Passed!
@@ -71,10 +71,10 @@ Test run summary: Passed!
   ...Rendivo.ArchitectureTests.dll ...         passed
   ...Rendivo.Api.IntegrationTests.dll ...      passed
 
-  total: 281
+  total: 319
   failed: 0
-  succeeded: 205
-  skipped: 76
+  succeeded: 216
+  skipped: 103
 ```
 
 The skipped tests are the ones that need SQL Server. The output names each one and gives the reason:
@@ -101,7 +101,7 @@ export RENDIVO_TEST_SQL_SERVER='Server=(localdb)\MSSQLLocalDB;Integrated Securit
 dotnet test --solution Rendivo.slnx
 ```
 
-**Expected:** `total: 281`, `succeeded: 281`, `skipped: 0`. The tests create databases named `Rendivo_Tests_…` and drop
+**Expected:** `total: 319`, `succeeded: 319`, `skipped: 0`. The tests create databases named `Rendivo_Tests_…` and drop
 them when the run ends; your own `Rendivo` database isn't touched. Remove the variable (`Remove-Item Env:RENDIVO_TEST_SQL_SERVER`)
 to go back to skipping them. LocalDB needs the prerequisites in [section 2](#2-prerequisites).
 
@@ -115,7 +115,7 @@ What the tests that run without any SQL Server cover today:
 
 | Project | Tests |
 |---|---|
-| `Rendivo.Domain.UnitTests` | Emails, slugs, time zones, booking policy limits, tenants, services, staff members, working hours, time off, invitations, and availability, including daylight saving changes |
+| `Rendivo.Domain.UnitTests` | Emails, slugs, time zones, booking policy limits, tenants, services, staff members, working hours, time off, invitations, availability (including daylight saving changes), appointments, and booking checks |
 | `Rendivo.Application.UnitTests` | Sign-in, switching tenant, registering a business, resolving a slug, staff access (AUTH-005), invitation codes, validation, and the dispatcher, against in-memory fakes |
 | `Rendivo.ArchitectureTests` | Layer dependencies; Application doesn't use EF Core; Domain uses only the base class library |
 | `Rendivo.Api.IntegrationTests` | Health without a database; which tokens and roles are accepted; every endpoint declares its access; the EF Core model has its migration, tenant filters, and tenant-scoped foreign keys; Problem Details, OpenAPI, Scalar, and favicon |

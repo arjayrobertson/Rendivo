@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Auth;
+using Rendivo.Application.Booking;
 
 namespace Rendivo.Application;
 
@@ -14,6 +15,7 @@ public static class DependencyInjection
 
         services.AddScoped<IDispatcher, Dispatcher>();
         services.AddScoped<SessionIssuer>();
+        services.AddScoped<BookingSchedule>();
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
         AddHandlers(services, assembly, typeof(ICommandHandler<,>));
         AddHandlers(services, assembly, typeof(IQueryHandler<,>));

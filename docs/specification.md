@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1C (availability)
+**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1D (booking by owners and staff)
 
 ---
 
@@ -145,9 +145,9 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | View appointments | ✅ | 🔸 | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Book an appointment for themselves | — | — | ✅ | ✅ within limit | ❌ |
-| Book on behalf of a customer | ❓ Q-06 | ❓ Q-06 | ❌ | ❌ | ❌ |
-| Reschedule | ✅ | ❓ Q-05 | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
-| Cancel | ✅ | ❓ Q-05 | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
+| Book on behalf of a customer | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Reschedule | ✅ | ❌ | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
+| Cancel | ✅ | ❌ | 🔸 | 🔸 via link ❓ Q-04 | ❌ |
 | Mark Completed / No-show | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | Suspend or reactivate a tenant | ❌ | ❌ | ❌ | ❌ | ✅ |
 
@@ -193,18 +193,19 @@ validation error rather than a 0.
 | F-021 | Manage services | Owner | 1B | Implemented | `SVC-001`–`SVC-004` |
 | F-022 | Manage staff and the services they offer | Owner | 1B | Implemented | `SVC-005`–`SVC-008` |
 | F-023 | Set staff working hours | Owner | 1B | Implemented | `SCH-001`–`SCH-003` |
-| F-024 | View all appointments | Owner | 1D | Planned | — |
+| F-024 | View all appointments | Owner | 1D | Implemented | — |
 | F-025 | Dashboard statistics | Owner | 3 | Planned | — |
 | F-026 | Invite staff members to sign in | Owner, Staff | 1B | Implemented | `AUTH-011`, `CON-006` |
 | **Staff** | | | | | |
 | F-030 | Add and remove own time off | Staff | 1B | Implemented | `AUTH-005`, `SCH-004`, `SCH-005` |
-| F-031 | View own appointments | Staff | 1D | Planned | — |
-| F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Planned | `STS-001`–`STS-004` |
+| F-031 | View own appointments | Staff | 1D | Implemented | `AUTH-005` |
+| F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Implemented | `STS-001`–`STS-004` |
 | **Customer** | | | | | |
 | F-040 | View available slots | Everyone | 1C | Implemented | `AVL-001`–`AVL-006`, `TIME-002`, `TIME-003` |
-| F-041 | Book an appointment | Customer, Guest | 1D | Planned | `BKG-001`–`BKG-009` |
-| F-042 | Reschedule an appointment | Customer, Guest, Owner | 1D | Planned | `BKG-011`–`BKG-013` |
-| F-043 | Cancel an appointment | Customer, Guest, Owner | 1D | Planned | `BKG-010`, `STS-001` |
+| F-041 | Book an appointment | Customer, Guest | 1E | Planned | `BKG-001`–`BKG-009`, `STS-005` |
+| F-048 | Book for a customer, such as a walk-in or a phone booking | Owner | 1D | Implemented | `BKG-001`–`BKG-009` |
+| F-042 | Reschedule an appointment | Owner; customers and guests from 1E | 1D | Implemented | `BKG-011`–`BKG-013` |
+| F-043 | Cancel an appointment | Owner; customers and guests from 1E | 1D | Implemented | `BKG-010`, `STS-001` |
 | F-044 | Book as a guest with email verification | Guest | 1E | Planned | `GST-001`–`GST-010` |
 | F-045 | Link guest bookings to a new account | Customer | 2 | Planned | `GST-011` |
 | F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
@@ -241,7 +242,7 @@ validation error rather than a 0.
 | AUTH-007 | Signing in needs the account's email and password. A failed attempt doesn't reveal whether the email has an account: the error is the same, and the same password-checking work is done. | 1A | Implemented |
 | AUTH-008 | Signed-in endpoints need a valid, unexpired access token, sent as `Authorization: Bearer <token>`. Tokens expire after the access token lifetime (§ 9); without a valid one, requests fail with `Auth.Unauthenticated`. | 1A | Implemented |
 | AUTH-009 | A new account's password is 8 to 128 characters, with no other composition rules. Passwords are stored only as salted PBKDF2 hashes. | 1A | Implemented |
-| AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant. | 1D | Planned |
+| AUTH-010 | A signed-in endpoint under `/t/{slug}/…` accepts only a token that names the slug's tenant. | 1E | Planned |
 | AUTH-011 | A staff member gets an account through an owner's invitation: a one-time code, valid for 7 days, that a newer code replaces. It is used at the business's `/t/{slug}/…` address and links the staff member to the account with the given email, creating it if it's new; an existing account needs its password. An account is at most one staff member per business, and an owner who also works as staff keeps the Owner role. | 1B | Implemented |
 
 ### 6.3 Services and staff (SVC)
@@ -250,12 +251,12 @@ validation error rather than a 0.
 |---|---|---|---|
 | SVC-001 | A service has a name of 1–100 characters, a duration of 1 minute to 12 hours, a buffer of 0 to 4 hours, both in whole minutes, and a price of 0 to 1,000,000 PHP with at most two decimal places. | 1B | Implemented |
 | SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1C | Implemented |
-| SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1D | Planned |
+| SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1D | Implemented |
 | SVC-004 | Services and staff members are never deleted, only deactivated and reactivated, so appointments keep them. | 1B | Implemented |
 | SVC-005 | A staff member may exist without a user account. | 1B | Implemented |
 | SVC-006 | A staff member can only be booked for services assigned to them. Only the business's own services can be assigned. | 1C | Implemented |
 | SVC-007 | An inactive staff member cannot be booked and is not shown in availability. | 1C | Implemented |
-| SVC-008 | A staff member or service with future active appointments can't be deactivated. | 1D | Planned |
+| SVC-008 | A staff member or service with future active appointments can't be deactivated. | 1D | Implemented |
 
 ### 6.4 Schedules (SCH)
 
@@ -265,7 +266,7 @@ validation error rather than a 0.
 | SCH-002 | A day may have several ranges (for example a lunch break between them); ranges on the same day must not overlap. A range covers `[start, end)`, so 09:00–12:00 and 12:00–13:00 don't overlap. | 1B | Implemented |
 | SCH-003 | A range must end after it starts on the same day. Ranges crossing midnight are not supported. | 1B | Implemented |
 | SCH-004 | A schedule exception blocks the staff member for its whole period, which may span several days. | 1C | Implemented |
-| SCH-005 | Adding a schedule exception does not cancel appointments already inside it; the response lists them so they can be handled. | 1D | Planned |
+| SCH-005 | Adding a schedule exception does not cancel appointments already inside it; the response lists them so they can be handled. | 1D | Implemented |
 
 ### 6.5 Availability (AVL)
 
@@ -277,25 +278,25 @@ validation error rather than a 0.
 | AVL-004 | Slots start at multiples of `SlotInterval` from the start of each working-hours range, in local time. | 1C | Implemented |
 | AVL-005 | Slots that start sooner than `LeadTime` from now, or later than `BookingWindow` from now, are not offered. | 1C | Implemented |
 | AVL-006 | Slots are returned in UTC together with the tenant's time zone ID. | 1C | Implemented |
-| AVL-007 | Availability is a snapshot. A slot shown as free can still be taken before booking; the booking itself is the final check (`BKG-009`). | 1D | Planned |
+| AVL-007 | Availability is a snapshot. A slot shown as free can still be taken before booking; the booking itself is the final check (`BKG-009`). | 1D | Implemented |
 
 ### 6.6 Booking and changes (BKG)
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| BKG-001 | An appointment must fall within the staff member's working hours (`AVL-002`). | 1D | Planned |
-| BKG-002 | Two active appointments for the same staff member may not overlap. Each appointment occupies `[StartUtc, BlockedUntilUtc)`; an appointment may start exactly when the previous one's buffer ends. | 1D | Planned |
-| BKG-003 | An appointment may not overlap a schedule exception for its staff member. | 1D | Planned |
-| BKG-004 | The staff member must offer the service (`SVC-006`), and both must be active. | 1D | Planned |
-| BKG-005 | An appointment must start at least `LeadTime` from now. | 1D | Planned |
-| BKG-006 | An appointment must start no later than `BookingWindow` from now. | 1D | Planned |
-| BKG-007 | The requested start must be a slot the availability rules would offer (`AVL-002`–`AVL-005`). | 1D | Planned |
-| BKG-008 | When booked, the appointment stores `EndUtc` (start + duration), `BlockedUntilUtc` (end + buffer), and `PriceAtBooking`. | 1D | Planned |
-| BKG-009 | All checks above run inside one transaction under the locks in § 7. If the slot was taken in the meantime, the request fails with `Booking.SlotUnavailable`. | 1D | Planned |
-| BKG-010 | A cancellation made less than `CancellationDeadline` before the start is allowed but flagged as late (`IsLateCancellation`). | 1D | Planned |
-| BKG-011 | Rescheduling moves the same appointment to a new start (and optionally a new staff member); it keeps its ID and history. | 1D | Planned |
-| BKG-012 | A rescheduled appointment must pass every booking rule (`BKG-001`–`BKG-009`) for its new time, ignoring its own old time. | 1D | Planned |
-| BKG-013 | Only `Pending` or `Confirmed` appointments can be rescheduled. Whether the cancellation deadline also limits rescheduling is ❓ Q-03. | 1D | Planned |
+| BKG-001 | An appointment must fall within the staff member's working hours (`AVL-002`). | 1D | Implemented |
+| BKG-002 | Two active appointments for the same staff member may not overlap. Each appointment occupies `[StartUtc, BlockedUntilUtc)`; an appointment may start exactly when the previous one's buffer ends. | 1D | Implemented |
+| BKG-003 | An appointment may not overlap a schedule exception for its staff member. | 1D | Implemented |
+| BKG-004 | The staff member must offer the service (`SVC-006`), and both must be active. | 1D | Implemented |
+| BKG-005 | An appointment must start at least `LeadTime` from now. | 1D | Implemented |
+| BKG-006 | An appointment must start no later than `BookingWindow` from now. | 1D | Implemented |
+| BKG-007 | The requested start must be a slot the availability rules would offer (`AVL-002`–`AVL-005`). | 1D | Implemented |
+| BKG-008 | When booked, the appointment stores `EndUtc` (start + duration), `BlockedUntilUtc` (end + buffer), and `PriceAtBooking`. | 1D | Implemented |
+| BKG-009 | All checks above run inside one transaction under the locks in § 7. If the slot was taken in the meantime, the request fails with `Booking.SlotUnavailable`. The checks run in this order, and the first broken rule is returned: `BKG-005`, `BKG-006`, `BKG-001`, `BKG-007`, `BKG-003`, `BKG-002`. | 1D | Implemented |
+| BKG-010 | A cancellation made less than `CancellationDeadline` before the start is allowed but flagged as late (`IsLateCancellation`). | 1D | Implemented |
+| BKG-011 | Rescheduling moves the same appointment to a new start (and optionally a new staff member); it keeps its ID and history. | 1D | Implemented |
+| BKG-012 | A rescheduled appointment must pass every booking rule (`BKG-001`–`BKG-009`) for its new time, ignoring its own old time. | 1D | Implemented |
+| BKG-013 | Only `Pending` or `Confirmed` appointments can be rescheduled. A reschedule less than `CancellationDeadline` before the old start is allowed but flagged as late (`IsLateReschedule`). | 1D | Implemented |
 
 ### 6.7 Guest booking (GST)
 
@@ -317,19 +318,19 @@ validation error rather than a 0.
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| STS-001 | Allowed transitions are exactly those in the table below; any other returns `Appointment.InvalidStatusTransition`. | 1D | Planned |
-| STS-002 | `Completed`, `NoShow`, and `Cancelled` are final. | 1D | Planned |
-| STS-003 | Whether `Completed` and `NoShow` can be set before the appointment's start time is ❓ Q-09. | 1D | Planned |
-| STS-004 | A status change based on an outdated copy of the appointment fails with `Appointment.ConcurrencyConflict` (`RowVersion`). | 1D | Planned |
-| STS-005 | Whether a registered customer's booking starts as `Confirmed` or `Pending` is ❓ Q-10. | 1D | Planned |
+| STS-001 | Allowed transitions are exactly those in the table below; any other returns `Appointment.InvalidStatusTransition`. | 1D | Implemented |
+| STS-002 | `Completed`, `NoShow`, and `Cancelled` are final. | 1D | Implemented |
+| STS-003 | `Completed` and `NoShow` can only be set once the appointment has started (at or after `StartUtc`). | 1D | Implemented |
+| STS-004 | A status change based on an outdated copy of the appointment fails with `Appointment.ConcurrencyConflict` (`RowVersion`). | 1D | Implemented |
+| STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified (Q-10, Q-12); an owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Planned |
 
 | From | To | Who | Condition |
 |---|---|---|---|
 | Pending | Confirmed | System | Guest enters the correct code in time (`GST-007`) |
-| Pending | Cancelled | Customer, guest, owner | — |
-| Confirmed | Cancelled | Customer, guest, owner | Late if after the deadline (`BKG-010`) |
-| Confirmed | Completed | Staff (own), owner | See Q-09 |
-| Confirmed | NoShow | Staff (own), owner | See Q-09 |
+| Pending | Cancelled | Customer, guest (1E), owner | — |
+| Confirmed | Cancelled | Customer, guest (1E), owner | Late if after the deadline (`BKG-010`) |
+| Confirmed | Completed | Staff (own), owner | Once it has started (`STS-003`) |
+| Confirmed | NoShow | Staff (own), owner | Once it has started (`STS-003`) |
 
 ### 6.9 Time (TIME)
 
@@ -355,10 +356,10 @@ These are the promises the system makes when requests happen at the same time. E
 
 | ID | Guarantee | How | Phase | Status |
 |---|---|---|---|---|
-| CON-001 | Of any number of simultaneous bookings that would overlap for one staff member, at most one succeeds. | App lock on `(TenantId, StaffMemberId, local date)` held for the booking transaction | 1D | Planned |
+| CON-001 | Of any number of simultaneous bookings that would overlap for one staff member, at most one succeeds. | App lock on `(TenantId, StaffMemberId, local date)` held for the booking transaction, for every local date the appointment's `[StartUtc, BlockedUntilUtc)` touches, so bookings whose buffer runs past midnight are covered too | 1D | Implemented |
 | CON-002 | Simultaneous guest bookings cannot together exceed `MaxGuestBookingsPerDay`, even with different staff members. | App lock on `(TenantId, NormalizedEmail, local date)` | 1E | Planned |
-| CON-003 | Locks are always acquired in the order guest → staff, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Planned |
-| CON-004 | Two conflicting status changes on the same appointment cannot both succeed. | `RowVersion` | 1D | Planned |
+| CON-003 | Locks are always acquired in the order guest → staff, and for reschedules in ascending key order, so requests cannot deadlock each other. | Lock ordering | 1D | Implemented |
+| CON-004 | Two conflicting status changes on the same appointment cannot both succeed. | `RowVersion` | 1D | Implemented |
 | CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
 | CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
 
@@ -398,7 +399,9 @@ Every error response has a code. An error without a specific code below gets a g
 | `Booking.GuestBookingDisabled` | 422 | Guest booking turned off | "Please sign in or create an account to book." | GST-004 |
 | `Appointment.NotFound` | 404 | Unknown or not visible to the caller | "We couldn't find this appointment." | — |
 | `Appointment.InvalidStatusTransition` | 409 | Transition not allowed | "This appointment can't be changed that way." | STS-001 |
-| `Appointment.ConcurrencyConflict` | 409 | Changed by someone else meanwhile | "This appointment was just updated. Please reload." | STS-004 |
+| `Appointment.ConcurrencyConflict` | 409 | Changed by someone else meanwhile: the request's `version` is out of date, or a simultaneous change won | "This appointment was just updated. Please reload." | STS-004 |
+| `Service.HasUpcomingAppointments` | 409 | Deactivating a service with active appointments still to come | "This service has upcoming appointments. Reschedule or cancel them first." | SVC-008 |
+| `Staff.HasUpcomingAppointments` | 409 | Deactivating a staff member with active appointments still to come | "This staff member has upcoming appointments. Reschedule or cancel them first." | SVC-008 |
 | `Guest.CodeInvalid` | 422 | Wrong code | "That code isn't right. Please try again." | GST-008 |
 | `Guest.CodeExpired` | 422 | Code past its lifetime | "That code has expired. We can send a new one." | GST-008 |
 | `Guest.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
@@ -458,17 +461,17 @@ Each question names the milestone where it must be answered. When resolved, reco
 |---|---|---|---|---|
 | Q-01 | What is the slot interval, and is it set per tenant or per service? | Per tenant, default 15 minutes | 1C | Resolved as proposed: per tenant, 15 minutes by default, 5 to 120 minutes (§ 4) |
 | Q-02 | May buffer time extend past the end of working hours? | Yes; only the service itself must fit | 1C | Resolved as proposed (`AVL-002`) |
-| Q-03 | Does the cancellation deadline also restrict rescheduling? | Allowed but flagged late, like cancellation | 1D | Open |
+| Q-03 | Does the cancellation deadline also restrict rescheduling? | Allowed but flagged late, like cancellation | 1D | Resolved as proposed (`BKG-013`) |
 | Q-04 | How do guests, who have no login, view, reschedule, or cancel a booking? | A signed link in the confirmation email | 1E | Open |
-| Q-05 | Can staff cancel or reschedule their own appointments, or only owners? | Owners only in Phase 1 | 1D | Open |
-| Q-06 | Can owners or staff book on behalf of a customer (walk-ins, phone bookings)? | Owners yes, without email verification; staff no | 1D | Open |
+| Q-05 | Can staff cancel or reschedule their own appointments, or only owners? | Owners only in Phase 1 | 1D | Resolved as proposed (§ 3.2) |
+| Q-06 | Can owners or staff book on behalf of a customer (walk-ins, phone bookings)? | Owners yes, without email verification; staff no | 1D | Resolved as proposed (§ 3.2, F-048) |
 | Q-07 | Can staff edit their own working hours, or only time off? | Time off only; owners set working hours | 1B | Resolved: staff manage their own time off and read their own working hours; only owners set working hours (§ 3.2, `SCH-001`) |
 | Q-08 | What happens to future appointments when a staff member or service is deactivated? | Deactivation is blocked while future active appointments exist | 1B | Resolved as proposed (`SVC-008`, built with appointments in 1D) |
-| Q-09 | Can Completed or No-show be set before the appointment starts? | No: Completed and No-show only after `StartUtc` | 1D | Open |
-| Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Open |
+| Q-09 | Can Completed or No-show be set before the appointment starts? | No: Completed and No-show only after `StartUtc` | 1D | Resolved as proposed (`STS-003`) |
+| Q-10 | Do registered customers' bookings start as `Confirmed` or `Pending`? | `Confirmed`, since their email is already verified | 1D | Resolved as proposed (`STS-005`, built in 1E) |
 | Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
-| Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Open |
-| Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Open |
+| Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Resolved as proposed; built in 1E with the guest code mechanism |
+| Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Resolved as proposed; built in 1E |
 
 ---
 
@@ -478,6 +481,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-07 | Milestone 1D implemented, for owners and staff: F-024, F-031, F-032, F-042 and F-043 (owners), and new F-048 (book for a customer); rules BKG-001 to BKG-013, STS-001 to STS-004, SVC-003, SVC-008, SCH-005, AVL-007, CON-001, CON-003, and CON-004; error codes `Service.HasUpcomingAppointments` and `Staff.HasUpcomingAppointments`. Q-03, Q-05, Q-06, and Q-09 resolved as proposed. Q-10, Q-12, and Q-13 resolved as proposed and moved with customer self-booking to 1E, since they need the email code mechanism: F-041, STS-005, and AUTH-010 are now 1E. Refined: BKG-009 (order of checks), CON-001 (lock every local date an appointment touches). |
 | 2026-10-07 | Milestone 1C implemented: F-040 and new F-047 (public lists of services and staff); rules AVL-001 to AVL-006, SVC-002, SVC-006, SVC-007, SCH-004, TIME-002, and TIME-003. Q-01 resolved (`SlotInterval` per tenant: 15 minutes by default, 5 to 120) and Q-02 resolved (the buffer may extend past working hours) as proposed. Refined: AVL-001 (which errors), AVL-004 (local time), TIME-003 (ranges ending in skipped time). AVL-007 moved to 1D, since it concerns booking. `Booking.ServiceNotOffered` also applies to availability. |
 | 2026-10-07 | Milestone 1B implemented: F-021, F-022, F-023, F-030, and new F-026 (staff invitations); rules SVC-001, SVC-004, SVC-005, SCH-001 to SCH-003, AUTH-005, new AUTH-011, and new CON-006; error codes `Service.NotFound`, `Staff.NotFound`, `TimeOff.NotFound`, `Staff.InvitationInvalid`, `Staff.AlreadyHasAccount`, `Staff.AccountInUse`; § 9 staff invitation lifetime; currency PHP confirmed. Refined: SVC-001 (limits), SVC-004 (staff members aren't deleted either), SVC-006 (only the business's own services), SCH-001 (owners set hours), SCH-002 (ranges are half-open). |
 | 2026-10-07 | Q-07 resolved (staff manage their own time off, owners set working hours) and Q-08 resolved as proposed (new SVC-008, Planned for 1D). Moved rules that describe availability or booking to the milestone that builds them: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 to 1C; SVC-003 and SCH-005 to 1D. SCH-005 confirmed without its (proposed) marker. |

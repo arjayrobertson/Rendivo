@@ -2,6 +2,7 @@ using FluentValidation;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
@@ -83,8 +84,11 @@ internal sealed class RenameStaffMemberCommandHandler(IStaffMemberRepository sta
     }
 }
 
-internal sealed class SetStaffMemberActiveCommandHandler(IStaffMemberRepository staff, IUnitOfWork unitOfWork)
-    : ICommandHandler<SetStaffMemberActiveCommand, StaffMemberResponse>
+internal sealed class SetStaffMemberActiveCommandHandler(
+    IStaffMemberRepository staff,
+    IAppointmentRepository appointments,
+    IUnitOfWork unitOfWork,
+    TimeProvider timeProvider) : ICommandHandler<SetStaffMemberActiveCommand, StaffMemberResponse>
 {
     public async Task<Result<StaffMemberResponse>> Handle(SetStaffMemberActiveCommand command, CancellationToken cancellationToken)
     {
@@ -97,6 +101,10 @@ internal sealed class SetStaffMemberActiveCommandHandler(IStaffMemberRepository 
         if (command.IsActive)
         {
             staffMember.Activate();
+        }
+        else if (await appointments.AnyActiveUpcomingAsync(staffMember.Id, null, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+        {
+            return StaffErrors.HasUpcomingAppointments;
         }
         else
         {

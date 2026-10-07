@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
+using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
@@ -39,6 +40,9 @@ public static class DependencyInjection
         services.AddScoped<IStaffMemberRepository, StaffMemberRepository>();
         services.AddScoped<IScheduleExceptionRepository, ScheduleExceptionRepository>();
         services.AddScoped<IStaffInvitationRepository, StaffInvitationRepository>();
+        services.AddScoped<ICustomerRepository, CustomerRepository>();
+        services.AddScoped<IAppointmentRepository, AppointmentRepository>();
+        services.AddScoped<IScheduleLock, SqlServerScheduleLock>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.TryAddSingleton(TimeProvider.System);

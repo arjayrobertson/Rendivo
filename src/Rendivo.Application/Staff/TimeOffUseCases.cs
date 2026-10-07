@@ -4,6 +4,7 @@ using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Auth;
+using Rendivo.Application.Booking;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Staff;
 
@@ -16,7 +17,13 @@ namespace Rendivo.Application.Staff;
 /// <param name="StartUtc">The first unavailable instant, in UTC.</param>
 /// <param name="EndUtc">The instant the staff member is available again, in UTC.</param>
 public sealed record AddTimeOffCommand(Guid StaffMemberId, DateTime? StartUtc, DateTime? EndUtc, string? Reason)
-    : ICommand<TimeOffResponse>;
+    : ICommand<AddedTimeOffResponse>;
+
+/// <summary>
+/// The added time off, and the active appointments inside it. They aren't cancelled; they're listed so they can be
+/// rescheduled or cancelled (SCH-005).
+/// </summary>
+public sealed record AddedTimeOffResponse(TimeOffResponse TimeOff, IReadOnlyList<AppointmentSummaryResponse> OverlappingAppointments);
 
 /// <summary>A staff member's time off that hasn't ended by <paramref name="FromUtc"/> (now when null), earliest first.</summary>
 public sealed record ListTimeOffQuery(Guid StaffMemberId, DateTime? FromUtc) : IQuery<IReadOnlyList<TimeOffResponse>>;
@@ -61,10 +68,11 @@ internal sealed class AddTimeOffCommandHandler(
     ICurrentUser currentUser,
     IStaffMemberRepository staff,
     IScheduleExceptionRepository timeOff,
+    IAppointmentRepository appointments,
     IUnitOfWork unitOfWork,
-    TimeProvider timeProvider) : ICommandHandler<AddTimeOffCommand, TimeOffResponse>
+    TimeProvider timeProvider) : ICommandHandler<AddTimeOffCommand, AddedTimeOffResponse>
 {
-    public async Task<Result<TimeOffResponse>> Handle(AddTimeOffCommand command, CancellationToken cancellationToken)
+    public async Task<Result<AddedTimeOffResponse>> Handle(AddTimeOffCommand command, CancellationToken cancellationToken)
     {
         var staffMember = await staff.GetByIdAsync(command.StaffMemberId, cancellationToken);
         if (staffMember is null)
@@ -77,17 +85,19 @@ internal sealed class AddTimeOffCommandHandler(
             return AuthErrors.Forbidden;
         }
 
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         var period = ScheduleException.Create(
             tenantContext.RequiredTenantId(),
             staffMember.Id,
             command.StartUtc!.Value,
             command.EndUtc!.Value,
             command.Reason,
-            timeProvider.GetUtcNow().UtcDateTime);
+            nowUtc);
         timeOff.Add(period);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return TimeOffResponse.From(period);
+        var overlapping = await appointments.ListActiveOverlappingAsync(staffMember.Id, period.StartUtc, period.EndUtc, nowUtc, cancellationToken);
+        return new AddedTimeOffResponse(TimeOffResponse.From(period), [.. overlapping.Select(AppointmentSummaryResponse.From)]);
     }
 }
 

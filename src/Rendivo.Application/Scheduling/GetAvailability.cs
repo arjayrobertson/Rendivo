@@ -1,6 +1,7 @@
 using FluentValidation;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
+using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
@@ -47,6 +48,7 @@ internal sealed class GetAvailabilityQueryHandler(
     IServiceRepository services,
     IStaffMemberRepository staff,
     IScheduleExceptionRepository timeOff,
+    IAppointmentRepository appointments,
     TimeProvider timeProvider) : IQueryHandler<GetAvailabilityQuery, AvailabilityResponse>
 {
     public async Task<Result<AvailabilityResponse>> Handle(GetAvailabilityQuery query, CancellationToken cancellationToken)
@@ -77,7 +79,8 @@ internal sealed class GetAvailabilityQueryHandler(
 
         var date = query.Date!.Value;
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(tenant.TimeZoneId);
-        var busy = await BusyAroundAsync(staffMember.Id, date, timeZone, service, cancellationToken);
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        var busy = await BusyAroundAsync(staffMember.Id, date, timeZone, service, nowUtc, cancellationToken);
 
         var slots = Availability.FindSlots(new SlotSearch(
             date,
@@ -87,7 +90,7 @@ internal sealed class GetAvailabilityQueryHandler(
             service.Buffer,
             tenant.BookingPolicy,
             busy,
-            timeProvider.GetUtcNow().UtcDateTime));
+            nowUtc));
 
         return new AvailabilityResponse(
             tenant.TimeZoneId,
@@ -97,20 +100,26 @@ internal sealed class GetAvailabilityQueryHandler(
             [.. slots.Select(slot => new SlotResponse(slot.StartUtc, slot.EndUtc))]);
     }
 
-    // Everything that could overlap a slot on the date: from the day's start to its end plus the longest a slot
-    // can run past it. Appointments join these when booking arrives in 1D (AVL-003).
+    // Time off and active appointments that could overlap a slot on the date: from the day's start to its end plus
+    // the longest a slot can run past it (AVL-003). Appointments block until their buffer ends.
     private async Task<IReadOnlyCollection<BusyPeriod>> BusyAroundAsync(
         Guid staffMemberId,
         DateOnly date,
         TimeZoneInfo timeZone,
         Service service,
+        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         var dayStartUtc = LocalTime.BoundaryToUtc(date.ToDateTime(TimeOnly.MinValue), timeZone);
         var dayEndUtc = LocalTime.BoundaryToUtc(date.AddDays(1).ToDateTime(TimeOnly.MinValue), timeZone);
-        var exceptions = await timeOff.ListOverlappingAsync(
-            staffMemberId, dayStartUtc, dayEndUtc + service.Duration + service.Buffer, cancellationToken);
+        var windowEndUtc = dayEndUtc + service.Duration + service.Buffer;
+        var exceptions = await timeOff.ListOverlappingAsync(staffMemberId, dayStartUtc, windowEndUtc, cancellationToken);
+        var booked = await appointments.ListActiveOverlappingAsync(staffMemberId, dayStartUtc, windowEndUtc, nowUtc, cancellationToken);
 
-        return [.. exceptions.Select(exception => new BusyPeriod(exception.StartUtc, exception.EndUtc))];
+        return
+        [
+            .. exceptions.Select(exception => new BusyPeriod(exception.StartUtc, exception.EndUtc)),
+            .. booked.Select(appointment => new BusyPeriod(appointment.StartUtc, appointment.BlockedUntilUtc)),
+        ];
     }
 }

@@ -24,6 +24,7 @@
 | 2026-10-07 | Milestone 1A built: tenancy and identity. Added decisions #25–#36; #32 replaces #24. Detailed the 1A entities in section 9. |
 | 2026-10-07 | Milestone 1B built: services, staff, working hours, time off, and staff invitations. Added decisions #37–#44; detailed the 1B entities in section 9. |
 | 2026-10-07 | Milestone 1C built: availability, with daylight saving handled, and public lists of services and staff. Added decisions #45–#50. |
+| 2026-10-07 | Milestone 1D built for owners and staff: booking, rescheduling, cancelling, status changes, and the concurrency guarantees. Decision #8 finalized; added decisions #51–#57; customer self-booking moved to 1E. |
 
 ---
 
@@ -56,7 +57,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 5 | Scope of guest limit | **Same business only (option a).** Cross-business tracking (option b) needs a query across tenants and tracks guests across unrelated businesses; it is documented in the README as a considered alternative. | Decided 2026-09-28 |
 | 6 | Guest identity | Verify guest email with a one-time code before confirming a booking | Decided |
 | 7 | Multi-tenancy | Shared database, `TenantId` column, EF Core global query filters | Decided |
-| 8 | Double-booking prevention | `sp_getapplock` per staff member + tenant-local date, inside the booking transaction, backed by an index on `(TenantId, StaffMemberId, StartUtc)`. `UPDLOCK, HOLDLOCK` remains the fallback. Proven by a 20-parallel-request test. | Recommended, finalize in milestone 1D |
+| 8 | Double-booking prevention | `sp_getapplock` per staff member + tenant-local date, inside the booking transaction, backed by an index on `(TenantId, StaffMemberId, StartUtc)`. `UPDLOCK, HOLDLOCK` remains the fallback. Proven by a 20-parallel-request test. | Decided 2026-10-07; details in #53 |
 | 9 | CQRS dispatch | Custom lightweight command/query dispatcher (MediatR moved to commercial licensing in 2025) | Decided |
 | 10 | Object mapping | Manual mapping or Mapster (AutoMapper moved to commercial licensing in 2025) | Decided |
 | 11 | Error handling | Result pattern for expected business failures; exceptions only for unexpected errors; RFC 7807 Problem Details responses | Decided |
@@ -99,6 +100,13 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 48 | Availability errors | Unknown IDs are `Service.NotFound` or `Staff.NotFound`; an inactive service or staff member, or one who doesn't offer the service, is `Booking.ServiceNotOffered`, as in booking (BKG-004), so clients handle one code in both places. | Decided 2026-10-07 |
 | 49 | Booking pages | Anonymous endpoints under `/t/{slug}/`: `services` (active ones, without the buffer), `staff` (active ones, optionally only those who offer a service), and `availability`. | Decided 2026-10-07 |
 | 50 | Testing daylight saving | Unit tests build time zones with fixed rules, so they don't depend on the operating system's time zone data or on future changes to it. | Decided 2026-10-07 |
+| 51 | Customer self-booking moves to 1E | Registered customers must verify their email before a booking is confirmed (Q-12, Q-10), which needs the one-time email code that 1E builds for guests. So 1D builds booking for owners and staff (owners book for walk-ins and phone customers without verification, Q-06), and 1E builds customer accounts (Q-13), account verification, and self-booking for customers and guests together, with AUTH-010. | Decided 2026-10-07 |
+| 52 | Booking questions (Q-03, Q-05, Q-06, Q-09) | As proposed: a reschedule inside the cancellation deadline is allowed and flagged late; only owners cancel and reschedule in Phase 1; owners book for customers without verification and staff don't; Completed and NoShow only once the appointment has started. | Decided 2026-10-07 |
+| 53 | Booking locks | One transaction (read committed) per booking or reschedule takes `sp_getapplock` locks owned by the transaction, keyed `(TenantId, StaffMemberId, local date)`, for every local date the appointment's `[StartUtc, BlockedUntilUtc)` touches: at most two, because a buffer may run past midnight (Q-02) and an appointment is shorter than a day. Overlapping appointments therefore share a lock. A reschedule locks its old and new days; all locks are taken in ascending order (CON-003). Every rule is checked under the locks. A lock wait over 15 seconds returns `409 Conflict`. A stress run of 300 simultaneous bookings and 40 opposing reschedules found no double booking, deadlock, or error. | Decided 2026-10-07 |
+| 54 | Appointment storage | Clustered on `(TenantId, StaffMemberId, StartUtc)`, the order overlap checks read, with a nonclustered primary key (#31). Duration, buffer, and price are copied at booking (BKG-008) and kept when rescheduled. A `rowversion` column guards every change (STS-004). References to staff, services, and customers include `TenantId` (#40). | Decided 2026-10-07 |
+| 55 | Optimistic concurrency in the API | Appointment responses include `version`, the base64 `rowversion`. Changes may send it back; if the appointment changed since, the change fails with `Appointment.ConcurrencyConflict`. Without it, simultaneous changes are still caught when saving. | Decided 2026-10-07 |
+| 56 | Order of booking checks | Lead time, booking window, working hours, slot grid, time off, then other appointments (BKG-009): the first broken rule is returned, so clients see the most basic problem first. | Decided 2026-10-07 |
+| 57 | Customers in owner bookings | Owners give the customer's name, email, and phone; the business's customer with that email is reused, or one is added. A customer is unique per business by email, as 1E's guest limit needs. | Decided 2026-10-07 |
 
 ---
 
@@ -181,18 +189,20 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 - Built as planned; decisions #45–#50.
 - Unit tests, including a tenant in a time zone with daylight saving time.
 
-#### 1D — Booking, the showcase feature (~2 weeks)
+#### 1D — Booking, the showcase feature (~2 weeks) — built 2026-10-07 for owners and staff
 - Book, cancel, reschedule; status state machine; late-cancellation flag.
 - `BlockedUntilUtc` and `PriceAtBooking` snapshots.
 - App lock per staff member + local date; supporting index; `RowVersion` for status changes.
 - Test: 20 parallel requests for one slot, exactly one succeeds.
 - Booking endpoints go under `/t/{slug}/…`, so a suspended tenant refuses them (TEN-004); add a TEN-004 booking test.
   Signed-in endpoints there check that the token names the slug's tenant (AUTH-010).
-- Answer Q-12 (account email verification) and Q-13 (customer accounts) before building registered-customer booking.
-- Add active appointments `[StartUtc, BlockedUntilUtc)` to the busy periods availability uses (AVL-003), and build
-  AVL-007: booking re-checks the slot.
+- Customer self-booking, with Q-10, Q-12, and Q-13 answered as proposed, moved to 1E (#51).
+- Built: decisions #51–#57; the 20-request test and a stress run pass.
 
-#### 1E — Guest booking (~1.5 weeks)
+#### 1E — Customer and guest booking (~2 weeks)
+- Customer accounts at a business (Q-13) with a Customer membership; account email verification with the one-time
+  code (Q-12); registered customers' bookings confirmed once verified (STS-005); self-booking under `/t/{slug}/…`
+  with AUTH-010; customers and guests cancel and reschedule their own bookings.
 - `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
 - `Pending` booking with one-time code; `PendingExpiresAt`.
 - Guest lock on `(TenantId, NormalizedEmail, local date)`, acquired before the staff lock.
@@ -306,15 +316,16 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal (`time(0)`); part of the StaffMember aggregate |
 | ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason, CreatedAtUtc |
 | StaffInvitation | Tenant | StaffMemberId, CodeHash (SHA-256, unique per tenant), ExpiresAtUtc, AcceptedAtUtc (concurrency token), CreatedAtUtc |
-| Customer | Tenant | UserId (nullable), Name, Email (normalized), Phone, EmailVerifiedAt, CreatedAt |
+| Customer | Tenant | UserId (nullable; points at the user's membership), Name, Email (normalized, unique per tenant), Phone, EmailVerifiedAtUtc, CreatedAtUtc |
 | GuestVerification | Platform (short-lived) | Email, CodeHash, ExpiresAt, Attempts, ConsumedAt |
-| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAt, CancelledAt, IsLateCancellation, RowVersion |
+| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
 
 Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
-WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`. IDs are version 7 GUIDs
+WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
+`SlotInterval`; Customer and Appointment (1D), in `Appointments`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -374,8 +385,9 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
 3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
 4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A, 1B, and 1C built 2026-10-07. Next is
-   1D (booking), which must answer Q-03, Q-05, Q-06, Q-09, Q-10, Q-12, and Q-13 first, and finalize decision #8.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A–1D built 2026-10-07. Next is 1E (customer
+   and guest booking, with email codes), which must confirm the § 9 values for codes and pending bookings and answer
+   Q-04 first.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 
 ---

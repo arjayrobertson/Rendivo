@@ -1,0 +1,71 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Rendivo.Domain.Booking;
+using Rendivo.Domain.Catalog;
+using Rendivo.Domain.Customers;
+using Rendivo.Domain.Staff;
+using Rendivo.Domain.Tenants;
+using Rendivo.Domain.Users;
+
+namespace Rendivo.Infrastructure.Database.Configurations;
+
+internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
+{
+    public void Configure(EntityTypeBuilder<Customer> builder)
+    {
+        builder.ToTable("Customers");
+        builder.HasKey(customer => customer.Id);
+        builder.Property(customer => customer.Id).ValueGeneratedNever();
+        builder.HasAlternateKey(customer => new { customer.TenantId, customer.Id });
+
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(customer => customer.TenantId).OnDelete(DeleteBehavior.Restrict);
+
+        // A registered customer's account must be a member of the same tenant (from 1E).
+        builder.HasOne<TenantMembership>().WithMany()
+            .HasForeignKey(customer => new { customer.TenantId, customer.UserId })
+            .HasPrincipalKey(membership => new { membership.TenantId, membership.UserId })
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(customer => new { customer.TenantId, customer.UserId }).IsUnique().HasFilter("[UserId] IS NOT NULL");
+
+        builder.Property(customer => customer.Name).HasMaxLength(Customer.NameMaxLength);
+        builder.Property(customer => customer.Email)
+            .HasConversion(email => email.Value, value => EmailAddress.Create(value))
+            .HasMaxLength(EmailAddress.MaxLength);
+        builder.HasIndex(customer => new { customer.TenantId, customer.Email }).IsUnique();
+        builder.Property(customer => customer.Phone).HasMaxLength(Customer.PhoneMaxLength);
+    }
+}
+
+internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
+{
+    public void Configure(EntityTypeBuilder<Appointment> builder)
+    {
+        builder.ToTable("Appointments");
+
+        // Rows are stored in the order overlap checks read them: one staff member's appointments by start (#31).
+        builder.HasKey(appointment => appointment.Id).IsClustered(false);
+        builder.Property(appointment => appointment.Id).ValueGeneratedNever();
+        builder.HasIndex(appointment => new { appointment.TenantId, appointment.StaffMemberId, appointment.StartUtc }).IsClustered();
+
+        builder.HasOne<StaffMember>().WithMany()
+            .HasForeignKey(appointment => new { appointment.TenantId, appointment.StaffMemberId })
+            .HasPrincipalKey(staffMember => new { staffMember.TenantId, staffMember.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Service>().WithMany()
+            .HasForeignKey(appointment => new { appointment.TenantId, appointment.ServiceId })
+            .HasPrincipalKey(service => new { service.TenantId, service.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Customer>().WithMany()
+            .HasForeignKey(appointment => new { appointment.TenantId, appointment.CustomerId })
+            .HasPrincipalKey(customer => new { customer.TenantId, customer.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(appointment => new { appointment.TenantId, appointment.CustomerId, appointment.StartUtc });
+
+        builder.Property(appointment => appointment.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(appointment => appointment.PriceAtBooking).HasPrecision(10, 2);
+        builder.Property(appointment => appointment.RowVersion).IsRowVersion();
+        builder.Ignore(appointment => appointment.Duration);
+        builder.Ignore(appointment => appointment.Buffer);
+    }
+}

@@ -8,6 +8,10 @@ public static class StaffErrors
     public static readonly Error NotFound = Error.NotFound(
         "Staff.NotFound", "We couldn't find this staff member.");
 
+    /// <summary>Deactivating is refused while active appointments are still to come (SVC-008).</summary>
+    public static readonly Error HasUpcomingAppointments = Error.Conflict(
+        "Staff.HasUpcomingAppointments", "This staff member has upcoming appointments. Reschedule or cancel them first.");
+
     public static readonly Error TimeOffNotFound = Error.NotFound(
         "TimeOff.NotFound", "We couldn't find this time off.");
 

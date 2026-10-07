@@ -87,6 +87,10 @@ internal sealed class FakeDatabase : ITenantRepository, IUserRepository, ITenant
         return Task.FromResult(memberships);
     }
 
+    public Task<Domain.Common.Result<T>> InTransactionAsync<T>(
+        Func<CancellationToken, Task<Domain.Common.Result<T>>> work,
+        CancellationToken cancellationToken) => work(cancellationToken);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         var beforeSave = BeforeNextSave;

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Rendivo.Api.Auth;
+using Rendivo.Api.Booking;
 using Rendivo.Api.Catalog;
 using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
@@ -60,6 +61,7 @@ app.MapTenantEndpoints();
 app.MapServiceEndpoints();
 app.MapStaffEndpoints();
 app.MapBookingPageEndpoints();
+app.MapAppointmentEndpoints();
 app.MapPlatformEndpoints();
 
 app.Run();
