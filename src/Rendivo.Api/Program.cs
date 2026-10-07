@@ -5,6 +5,7 @@ using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
 using Rendivo.Api.OpenApi;
 using Rendivo.Api.Platform;
+using Rendivo.Api.Scheduling;
 using Rendivo.Api.Staff;
 using Rendivo.Api.Tenancy;
 using Rendivo.Api.Tenants;
@@ -58,6 +59,7 @@ app.MapAuthEndpoints();
 app.MapTenantEndpoints();
 app.MapServiceEndpoints();
 app.MapStaffEndpoints();
+app.MapBookingPageEndpoints();
 app.MapPlatformEndpoints();
 
 app.Run();

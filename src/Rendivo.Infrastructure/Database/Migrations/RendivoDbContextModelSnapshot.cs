@@ -262,6 +262,10 @@ namespace Rendivo.Infrastructure.Database.Migrations
                             b1.Property<int>("MaxGuestBookingsPerDay")
                                 .HasColumnType("int")
                                 .HasColumnName("MaxGuestBookingsPerDay");
+
+                            b1.Property<int>("SlotInterval")
+                                .HasColumnType("int")
+                                .HasColumnName("SlotIntervalMinutes");
                         });
 
                     b.HasKey("Id");

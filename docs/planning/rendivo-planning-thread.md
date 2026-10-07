@@ -23,6 +23,7 @@
 | 2026-09-28 | CI's Docker Compose smoke test failed because nothing created the `Rendivo` database. Added decision #24. |
 | 2026-10-07 | Milestone 1A built: tenancy and identity. Added decisions #25–#36; #32 replaces #24. Detailed the 1A entities in section 9. |
 | 2026-10-07 | Milestone 1B built: services, staff, working hours, time off, and staff invitations. Added decisions #37–#44; detailed the 1B entities in section 9. |
+| 2026-10-07 | Milestone 1C built: availability, with daylight saving handled, and public lists of services and staff. Added decisions #45–#50. |
 
 ---
 
@@ -92,6 +93,12 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 42 | Working hours API | A `PUT` replaces the whole week. Times are local `HH:mm` strings; ranges are half-open, so a range can end when the next starts; no range crosses midnight, so the latest end is 23:59. | Decided 2026-10-07 |
 | 43 | Time off API | Times are UTC instants ending in `Z`; others are refused, so an offset can't be misread. Listing shows time off that hasn't ended, unless `fromUtc` asks for earlier. | Decided 2026-10-07 |
 | 44 | Rules that need availability or booking | Rules whose effect is on availability or booking are built and tested with those milestones: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 in 1C; SVC-003 and SCH-005 in 1D. 1B builds the data they use. | Decided 2026-10-07 |
+| 45 | Slot interval (Q-01) | Per tenant, as part of the booking policy: 15 minutes by default, 5 to 120 minutes. Existing tenants got the default in the migration. | Decided 2026-10-07 |
+| 46 | Buffer past working hours (Q-02) | Allowed: only the service itself must fit inside a working-hours range. | Decided 2026-10-07 |
+| 47 | Availability calculation | A pure domain function. Slot starts step through each range in local wall-clock time, then every comparison uses UTC instants, so elapsed time is right across daylight saving changes. A skipped local time isn't offered, a repeated one is offered at its first occurrence, and a range ending in skipped time ends where the clocks land. Busy periods are generic: schedule exceptions now, active appointments `[StartUtc, BlockedUntilUtc)` from 1D, and a slot's buffer must not overlap them. | Decided 2026-10-07 |
+| 48 | Availability errors | Unknown IDs are `Service.NotFound` or `Staff.NotFound`; an inactive service or staff member, or one who doesn't offer the service, is `Booking.ServiceNotOffered`, as in booking (BKG-004), so clients handle one code in both places. | Decided 2026-10-07 |
+| 49 | Booking pages | Anonymous endpoints under `/t/{slug}/`: `services` (active ones, without the buffer), `staff` (active ones, optionally only those who offer a service), and `availability`. | Decided 2026-10-07 |
+| 50 | Testing daylight saving | Unit tests build time zones with fixed rules, so they don't depend on the operating system's time zone data or on future changes to it. | Decided 2026-10-07 |
 
 ---
 
@@ -166,11 +173,12 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 - Shifts that cross midnight are out of scope.
 - Also built: staff invitations, so staff can sign in (#39); tenant-scoped foreign keys (#40). Decisions #37–#44.
 
-#### 1C — Availability (~1 week)
+#### 1C — Availability (~1 week) — built 2026-10-07
 - Slot calculation as a pure domain function.
 - Answer Q-01 (slot interval) and Q-02 (buffer past working hours) first.
 - Public lists of active services and staff under `/t/{slug}/…`, for booking pages.
 - Complete SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002, whose effect is on availability (#44).
+- Built as planned; decisions #45–#50.
 - Unit tests, including a tenant in a time zone with daylight saving time.
 
 #### 1D — Booking, the showcase feature (~2 weeks)
@@ -181,6 +189,8 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 - Booking endpoints go under `/t/{slug}/…`, so a suspended tenant refuses them (TEN-004); add a TEN-004 booking test.
   Signed-in endpoints there check that the token names the slug's tenant (AUTH-010).
 - Answer Q-12 (account email verification) and Q-13 (customer accounts) before building registered-customer booking.
+- Add active appointments `[StartUtc, BlockedUntilUtc)` to the busy periods availability uses (AVL-003), and build
+  AVL-007: booking re-checks the slot.
 
 #### 1E — Guest booking (~1.5 weeks)
 - `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
@@ -287,7 +297,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 
 | Entity | Scope | Key fields |
 |---|---|---|
-| Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay |
+| Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay, SlotIntervalMinutes |
 | User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, CreatedAtUtc. Email verification is Q-12. |
 | TenantMembership | Tenant | TenantId, UserId, Role (Owner, Staff, Customer), CreatedAtUtc. Unique `(TenantId, UserId)`; an index on `UserId` alone serves sign-in, the one deliberate exception to "indexes start with `TenantId`". |
 | StaffMember | Tenant | UserId (nullable; points at the user's membership in the tenant), DisplayName, IsActive, CreatedAtUtc |
@@ -364,8 +374,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
 3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
 4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A and 1B built 2026-10-07. Next is 1C
-   (availability), which must answer Q-01 and Q-02 first.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. 1A, 1B, and 1C built 2026-10-07. Next is
+   1D (booking), which must answer Q-03, Q-05, Q-06, Q-09, Q-10, Q-12, and Q-13 first, and finalize decision #8.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 
 ---

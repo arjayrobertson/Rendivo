@@ -132,6 +132,11 @@ curl -i http://localhost:5005/tenant/settings -H "Authorization: Bearer $TOKEN" 
 curl -i http://localhost:5005/tenant/settings                                    # 401, code Auth.Unauthenticated
 ```
 
+Booking pages read **GET /t/{slug}/services**, **GET /t/{slug}/staff**, and
+**GET /t/{slug}/availability?serviceId=…&staffMemberId=…&date=yyyy-MM-dd**, without signing in. A staff member has
+slots once they offer the service (**PUT /staff/{id}/services**) and have working hours on that day
+(**PUT /staff/{id}/working-hours**).
+
 To act as a staff member, add one with **POST /staff**, create their invitation with
 **POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
 email and password. The response is the staff member's session.

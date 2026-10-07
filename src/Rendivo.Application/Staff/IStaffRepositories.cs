@@ -14,6 +14,9 @@ public interface IStaffMemberRepository
     /// <summary>All staff members by name, with their service assignments.</summary>
     Task<IReadOnlyList<StaffMember>> ListAsync(CancellationToken cancellationToken);
 
+    /// <summary>Active staff members by name, only those offering <paramref name="serviceId"/> when it's given.</summary>
+    Task<IReadOnlyList<StaffMember>> ListActiveAsync(Guid? serviceId, CancellationToken cancellationToken);
+
     void Add(StaffMember staffMember);
 }
 
@@ -24,6 +27,13 @@ public interface IScheduleExceptionRepository
 
     /// <summary>A staff member's time off that ends after <paramref name="fromUtc"/>, earliest first.</summary>
     Task<IReadOnlyList<ScheduleException>> ListForStaffMemberAsync(Guid staffMemberId, DateTime fromUtc, CancellationToken cancellationToken);
+
+    /// <summary>A staff member's time off that overlaps <c>[fromUtc, toUtc)</c>.</summary>
+    Task<IReadOnlyList<ScheduleException>> ListOverlappingAsync(
+        Guid staffMemberId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        CancellationToken cancellationToken);
 
     void Add(ScheduleException scheduleException);
 

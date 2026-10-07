@@ -53,6 +53,15 @@ internal sealed class StaffMemberRepository(RendivoDbContext db) : IStaffMemberR
             .ThenBy(staffMember => staffMember.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<StaffMember>> ListActiveAsync(Guid? serviceId, CancellationToken cancellationToken) =>
+        await db.StaffMembers
+            .Include(staffMember => staffMember.Services)
+            .Where(staffMember => staffMember.IsActive
+                && (serviceId == null || staffMember.Services.Any(assignment => assignment.ServiceId == serviceId)))
+            .OrderBy(staffMember => staffMember.DisplayName)
+            .ThenBy(staffMember => staffMember.Id)
+            .ToListAsync(cancellationToken);
+
     public void Add(StaffMember staffMember) => db.StaffMembers.Add(staffMember);
 
     private IQueryable<StaffMember> WithSchedule() =>
@@ -75,6 +84,15 @@ internal sealed class ScheduleExceptionRepository(RendivoDbContext db) : ISchedu
             .Where(exception => exception.StaffMemberId == staffMemberId && exception.EndUtc > fromUtc)
             .OrderBy(exception => exception.StartUtc)
             .ThenBy(exception => exception.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ScheduleException>> ListOverlappingAsync(
+        Guid staffMemberId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        CancellationToken cancellationToken) =>
+        await db.ScheduleExceptions
+            .Where(exception => exception.StaffMemberId == staffMemberId && exception.StartUtc < toUtc && exception.EndUtc > fromUtc)
             .ToListAsync(cancellationToken);
 
     public void Add(ScheduleException scheduleException) => db.ScheduleExceptions.Add(scheduleException);

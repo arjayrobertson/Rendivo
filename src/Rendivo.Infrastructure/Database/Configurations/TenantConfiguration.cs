@@ -28,6 +28,7 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
             policy.Property(p => p.BookingWindow).HasConversion(Converters.WholeMinutes).HasColumnName("BookingWindowMinutes");
             policy.Property(p => p.CancellationDeadline).HasConversion(Converters.WholeMinutes).HasColumnName("CancellationDeadlineMinutes");
             policy.Property(p => p.MaxGuestBookingsPerDay).HasColumnName("MaxGuestBookingsPerDay");
+            policy.Property(p => p.SlotInterval).HasConversion(Converters.WholeMinutes).HasColumnName("SlotIntervalMinutes");
         });
     }
 }

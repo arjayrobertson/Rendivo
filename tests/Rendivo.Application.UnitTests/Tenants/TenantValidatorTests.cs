@@ -80,7 +80,7 @@ public class RegisterTenantValidatorTests
 [Trait("Feature", "F-020")]
 public class UpdateTenantSettingsValidatorTests
 {
-    private static readonly UpdateTenantSettingsCommand Valid = new("Smile Dental", "Asia/Manila", 120, 60, 1440, 1);
+    private static readonly UpdateTenantSettingsCommand Valid = new("Smile Dental", "Asia/Manila", 120, 60, 1440, 1, 15);
 
     private readonly UpdateTenantSettingsCommandValidator _validator = new();
 
@@ -93,7 +93,7 @@ public class UpdateTenantSettingsValidatorTests
     [Fact]
     public void Every_value_is_required()
     {
-        var result = _validator.TestValidate(new UpdateTenantSettingsCommand("", "", null, null, null, null));
+        var result = _validator.TestValidate(new UpdateTenantSettingsCommand("", "", null, null, null, null, null));
 
         result.ShouldHaveValidationErrorFor(command => command.Name);
         result.ShouldHaveValidationErrorFor(command => command.TimeZoneId);
@@ -101,6 +101,7 @@ public class UpdateTenantSettingsValidatorTests
         result.ShouldHaveValidationErrorFor(command => command.BookingWindowDays);
         result.ShouldHaveValidationErrorFor(command => command.CancellationDeadlineMinutes);
         result.ShouldHaveValidationErrorFor(command => command.MaxGuestBookingsPerDay);
+        result.ShouldHaveValidationErrorFor(command => command.SlotIntervalMinutes);
     }
 
     [Fact]
@@ -112,6 +113,7 @@ public class UpdateTenantSettingsValidatorTests
             BookingWindowDays = 0,
             CancellationDeadlineMinutes = -1,
             MaxGuestBookingsPerDay = -1,
+            SlotIntervalMinutes = 4,
         });
         var tooHigh = _validator.TestValidate(Valid with
         {
@@ -119,6 +121,7 @@ public class UpdateTenantSettingsValidatorTests
             BookingWindowDays = 366,
             CancellationDeadlineMinutes = 43_201,
             MaxGuestBookingsPerDay = 11,
+            SlotIntervalMinutes = 121,
         });
 
         foreach (var result in new[] { tooLow, tooHigh })
@@ -127,15 +130,16 @@ public class UpdateTenantSettingsValidatorTests
             result.ShouldHaveValidationErrorFor(command => command.BookingWindowDays);
             result.ShouldHaveValidationErrorFor(command => command.CancellationDeadlineMinutes);
             result.ShouldHaveValidationErrorFor(command => command.MaxGuestBookingsPerDay);
+            result.ShouldHaveValidationErrorFor(command => command.SlotIntervalMinutes);
         }
     }
 
     [Fact]
     public void The_limits_themselves_are_allowed()
     {
-        _validator.TestValidate(Valid with { LeadTimeMinutes = 0, BookingWindowDays = 1, CancellationDeadlineMinutes = 0, MaxGuestBookingsPerDay = 0 })
+        _validator.TestValidate(Valid with { LeadTimeMinutes = 0, BookingWindowDays = 1, CancellationDeadlineMinutes = 0, MaxGuestBookingsPerDay = 0, SlotIntervalMinutes = 5 })
             .ShouldNotHaveAnyValidationErrors();
-        _validator.TestValidate(Valid with { LeadTimeMinutes = 43_200, BookingWindowDays = 365, CancellationDeadlineMinutes = 43_200, MaxGuestBookingsPerDay = 10 })
+        _validator.TestValidate(Valid with { LeadTimeMinutes = 43_200, BookingWindowDays = 365, CancellationDeadlineMinutes = 43_200, MaxGuestBookingsPerDay = 10, SlotIntervalMinutes = 120 })
             .ShouldNotHaveAnyValidationErrors();
     }
 

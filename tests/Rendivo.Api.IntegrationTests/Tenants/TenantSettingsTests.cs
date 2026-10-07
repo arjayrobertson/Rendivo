@@ -19,7 +19,8 @@ public class TenantSettingsTests(SqlServerFixture sqlServer)
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.ReadAsync<TenantSettingsResponse>()).ShouldBe(new TenantSettingsResponse(
             owner.Tenant!.Name, owner.Tenant.Slug, "Asia/Manila",
-            LeadTimeMinutes: 120, BookingWindowDays: 60, CancellationDeadlineMinutes: 1440, MaxGuestBookingsPerDay: 1));
+            LeadTimeMinutes: 120, BookingWindowDays: 60, CancellationDeadlineMinutes: 1440, MaxGuestBookingsPerDay: 1,
+            SlotIntervalMinutes: 15));
     }
 
     [Fact]
@@ -36,13 +37,14 @@ public class TenantSettingsTests(SqlServerFixture sqlServer)
             bookingWindowDays = 90,
             cancellationDeadlineMinutes = 720,
             maxGuestBookingsPerDay = 0,
+            slotIntervalMinutes = 20,
         };
 
         var update = await client.SendAsync(HttpMethod.Put, "/tenant/settings", changes, owner.AccessToken);
         var reread = await client.SendAsync(HttpMethod.Get, "/tenant/settings", token: owner.AccessToken);
 
         update.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var expected = new TenantSettingsResponse("Smile Dental Makati", owner.Tenant!.Slug, "America/New_York", 30, 90, 720, 0);
+        var expected = new TenantSettingsResponse("Smile Dental Makati", owner.Tenant!.Slug, "America/New_York", 30, 90, 720, 0, 20);
         (await update.ReadAsync<TenantSettingsResponse>()).ShouldBe(expected);
         (await reread.ReadAsync<TenantSettingsResponse>()).ShouldBe(expected);
     }
@@ -65,7 +67,8 @@ public class TenantSettingsTests(SqlServerFixture sqlServer)
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await response.ProblemCodeAsync()).ShouldBe("Validation");
         (await response.ReadAsync<ValidationProblem>()).Errors.Keys.ShouldBe(
-            ["leadTimeMinutes", "bookingWindowDays", "cancellationDeadlineMinutes", "maxGuestBookingsPerDay"], ignoreOrder: true);
+            ["leadTimeMinutes", "bookingWindowDays", "cancellationDeadlineMinutes", "maxGuestBookingsPerDay", "slotIntervalMinutes"],
+            ignoreOrder: true);
     }
 
     [Fact]
@@ -85,6 +88,7 @@ public class TenantSettingsTests(SqlServerFixture sqlServer)
             bookingWindowDays = 10,
             cancellationDeadlineMinutes = 0,
             maxGuestBookingsPerDay = 3,
+            slotIntervalMinutes = 30,
         }, ownerA.AccessToken);
 
         var settingsB = await (await client.SendAsync(HttpMethod.Get, "/tenant/settings", token: ownerB.AccessToken))

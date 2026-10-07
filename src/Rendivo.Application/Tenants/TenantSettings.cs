@@ -8,8 +8,8 @@ using Rendivo.Domain.Tenants;
 namespace Rendivo.Application.Tenants;
 
 /// <summary>
-/// The current tenant's settings (F-020, docs/specification.md § 4). Lead time and cancellation deadline are whole
-/// minutes; the booking window is whole days.
+/// The current tenant's settings (F-020, docs/specification.md § 4). Lead time, cancellation deadline, and slot
+/// interval are whole minutes; the booking window is whole days.
 /// </summary>
 public sealed record TenantSettingsResponse(
     string Name,
@@ -18,7 +18,8 @@ public sealed record TenantSettingsResponse(
     int LeadTimeMinutes,
     int BookingWindowDays,
     int CancellationDeadlineMinutes,
-    int MaxGuestBookingsPerDay)
+    int MaxGuestBookingsPerDay,
+    int SlotIntervalMinutes)
 {
     internal static TenantSettingsResponse From(Tenant tenant) => new(
         tenant.Name,
@@ -27,7 +28,8 @@ public sealed record TenantSettingsResponse(
         (int)tenant.BookingPolicy.LeadTime.TotalMinutes,
         (int)tenant.BookingPolicy.BookingWindow.TotalDays,
         (int)tenant.BookingPolicy.CancellationDeadline.TotalMinutes,
-        tenant.BookingPolicy.MaxGuestBookingsPerDay);
+        tenant.BookingPolicy.MaxGuestBookingsPerDay,
+        (int)tenant.BookingPolicy.SlotInterval.TotalMinutes);
 }
 
 public sealed record GetTenantSettingsQuery : IQuery<TenantSettingsResponse>;
@@ -42,7 +44,8 @@ public sealed record UpdateTenantSettingsCommand(
     int? LeadTimeMinutes,
     int? BookingWindowDays,
     int? CancellationDeadlineMinutes,
-    int? MaxGuestBookingsPerDay) : ICommand<TenantSettingsResponse>;
+    int? MaxGuestBookingsPerDay,
+    int? SlotIntervalMinutes) : ICommand<TenantSettingsResponse>;
 
 internal sealed class UpdateTenantSettingsCommandValidator : AbstractValidator<UpdateTenantSettingsCommand>
 {
@@ -50,6 +53,8 @@ internal sealed class UpdateTenantSettingsCommandValidator : AbstractValidator<U
     private static readonly int MinBookingWindowDays = (int)BookingPolicy.MinBookingWindow.TotalDays;
     private static readonly int MaxBookingWindowDays = (int)BookingPolicy.MaxBookingWindow.TotalDays;
     private static readonly int MaxCancellationDeadlineMinutes = (int)BookingPolicy.MaxCancellationDeadline.TotalMinutes;
+    private static readonly int MinSlotIntervalMinutes = (int)BookingPolicy.MinSlotInterval.TotalMinutes;
+    private static readonly int MaxSlotIntervalMinutes = (int)BookingPolicy.MaxSlotInterval.TotalMinutes;
 
     public UpdateTenantSettingsCommandValidator()
     {
@@ -84,6 +89,11 @@ internal sealed class UpdateTenantSettingsCommandValidator : AbstractValidator<U
             .NotNull().WithMessage("Enter the most bookings a guest can make per day.")
             .InclusiveBetween(0, BookingPolicy.MaxGuestBookingsPerDayLimit)
             .WithMessage($"Use 0 to {BookingPolicy.MaxGuestBookingsPerDayLimit}. 0 turns off guest booking.");
+
+        RuleFor(command => command.SlotIntervalMinutes)
+            .NotNull().WithMessage("Enter how often slots start, in minutes.")
+            .InclusiveBetween(MinSlotIntervalMinutes, MaxSlotIntervalMinutes)
+            .WithMessage($"Use {MinSlotIntervalMinutes} to {MaxSlotIntervalMinutes} minutes.");
     }
 }
 
@@ -118,7 +128,8 @@ internal sealed class UpdateTenantSettingsCommandHandler(
                 TimeSpan.FromMinutes(command.LeadTimeMinutes!.Value),
                 TimeSpan.FromDays(command.BookingWindowDays!.Value),
                 TimeSpan.FromMinutes(command.CancellationDeadlineMinutes!.Value),
-                command.MaxGuestBookingsPerDay!.Value));
+                command.MaxGuestBookingsPerDay!.Value,
+                TimeSpan.FromMinutes(command.SlotIntervalMinutes!.Value)));
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return TenantSettingsResponse.From(tenant);

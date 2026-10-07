@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1B (services, staff, and schedules)
+**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1C (availability)
 
 ---
 
@@ -168,12 +168,12 @@ Set by an owner. Changes apply to new bookings and changes made afterwards; exis
 | `BookingWindow` | duration | 60 days | 1 to 365 days, in whole days; longer than `LeadTime` | `BKG-006` |
 | `CancellationDeadline` | duration | 24 hours | 0 to 30 days, in whole minutes | `BKG-010` |
 | `MaxGuestBookingsPerDay` | integer | 1 | 0 to 10; 0 disables guest booking | `GST-003`, `GST-004` |
-| `SlotInterval` | duration | 15 minutes (proposed) | ❓ Q-01 | `AVL-004` |
+| `SlotInterval` | duration | 15 minutes | 5 to 120 minutes, in whole minutes | `AVL-004` |
 
-In the API, `GET` and `PUT /tenant/settings` express `LeadTime` and `CancellationDeadline` in minutes
-(`leadTimeMinutes`, `cancellationDeadlineMinutes`) and `BookingWindow` in days (`bookingWindowDays`). A `PUT` replaces
-every setting except `Slug`, so each one is required; a missing one is a validation error rather than a 0.
-`SlotInterval` can't be set yet; it arrives when Q-01 is answered in 1C.
+In the API, `GET` and `PUT /tenant/settings` express `LeadTime`, `CancellationDeadline`, and `SlotInterval` in
+minutes (`leadTimeMinutes`, `cancellationDeadlineMinutes`, `slotIntervalMinutes`) and `BookingWindow` in days
+(`bookingWindowDays`). A `PUT` replaces every setting except `Slug`, so each one is required; a missing one is a
+validation error rather than a 0.
 
 ---
 
@@ -189,7 +189,7 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | F-010 | Sign in and receive a tenant-scoped token | All users | 1A | Implemented | `AUTH-001`–`AUTH-003`, `AUTH-006`–`AUTH-008` |
 | F-011 | Switch between tenants | Users in several tenants | 1A | Implemented | `AUTH-003` |
 | **Owner** | | | | | |
-| F-020 | Manage tenant settings (`SlotInterval` arrives in 1C) | Owner | 1A | Implemented | § 4 |
+| F-020 | Manage tenant settings | Owner | 1A | Implemented | § 4 |
 | F-021 | Manage services | Owner | 1B | Implemented | `SVC-001`–`SVC-004` |
 | F-022 | Manage staff and the services they offer | Owner | 1B | Implemented | `SVC-005`–`SVC-008` |
 | F-023 | Set staff working hours | Owner | 1B | Implemented | `SCH-001`–`SCH-003` |
@@ -201,13 +201,14 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | F-031 | View own appointments | Staff | 1D | Planned | — |
 | F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Planned | `STS-001`–`STS-004` |
 | **Customer** | | | | | |
-| F-040 | View available slots | Everyone | 1C | Planned | `AVL-001`–`AVL-007` |
+| F-040 | View available slots | Everyone | 1C | Implemented | `AVL-001`–`AVL-006`, `TIME-002`, `TIME-003` |
 | F-041 | Book an appointment | Customer, Guest | 1D | Planned | `BKG-001`–`BKG-009` |
 | F-042 | Reschedule an appointment | Customer, Guest, Owner | 1D | Planned | `BKG-011`–`BKG-013` |
 | F-043 | Cancel an appointment | Customer, Guest, Owner | 1D | Planned | `BKG-010`, `STS-001` |
 | F-044 | Book as a guest with email verification | Guest | 1E | Planned | `GST-001`–`GST-010` |
 | F-045 | Link guest bookings to a new account | Customer | 2 | Planned | `GST-011` |
 | F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
+| F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
 | F-050 | Verification code email | Guest | 1E | Planned | `NTF-001` |
 | F-051 | Reminder emails | Customer, Guest | 2 | Planned | `NTF-002` |
@@ -248,12 +249,12 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | ID | Rule | Phase | Status |
 |---|---|---|---|
 | SVC-001 | A service has a name of 1–100 characters, a duration of 1 minute to 12 hours, a buffer of 0 to 4 hours, both in whole minutes, and a price of 0 to 1,000,000 PHP with at most two decimal places. | 1B | Implemented |
-| SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1C | Planned |
+| SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1C | Implemented |
 | SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1D | Planned |
 | SVC-004 | Services and staff members are never deleted, only deactivated and reactivated, so appointments keep them. | 1B | Implemented |
 | SVC-005 | A staff member may exist without a user account. | 1B | Implemented |
-| SVC-006 | A staff member can only be booked for services assigned to them. Only the business's own services can be assigned. | 1C | Planned |
-| SVC-007 | An inactive staff member cannot be booked and is not shown in availability. | 1C | Planned |
+| SVC-006 | A staff member can only be booked for services assigned to them. Only the business's own services can be assigned. | 1C | Implemented |
+| SVC-007 | An inactive staff member cannot be booked and is not shown in availability. | 1C | Implemented |
 | SVC-008 | A staff member or service with future active appointments can't be deactivated. | 1D | Planned |
 
 ### 6.4 Schedules (SCH)
@@ -263,20 +264,20 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | SCH-001 | Working hours are set per staff member per day of week, as local start and end times in whole minutes. Owners set them; a staff member can read their own. | 1B | Implemented |
 | SCH-002 | A day may have several ranges (for example a lunch break between them); ranges on the same day must not overlap. A range covers `[start, end)`, so 09:00–12:00 and 12:00–13:00 don't overlap. | 1B | Implemented |
 | SCH-003 | A range must end after it starts on the same day. Ranges crossing midnight are not supported. | 1B | Implemented |
-| SCH-004 | A schedule exception blocks the staff member for its whole period, which may span several days. | 1C | Planned |
+| SCH-004 | A schedule exception blocks the staff member for its whole period, which may span several days. | 1C | Implemented |
 | SCH-005 | Adding a schedule exception does not cancel appointments already inside it; the response lists them so they can be handled. | 1D | Planned |
 
 ### 6.5 Availability (AVL)
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| AVL-001 | Availability is requested for one service, one staff member, and one local date. | 1C | Planned |
-| AVL-002 | A slot is offered only if the service's full duration fits inside one working-hours range. Whether buffer may extend past the range is ❓ Q-02. | 1C | Planned |
-| AVL-003 | A slot is not offered if the appointment plus buffer would overlap a schedule exception or another active appointment for that staff member. | 1C | Planned |
-| AVL-004 | Slots start at multiples of `SlotInterval` from the start of each working-hours range. | 1C | Planned |
-| AVL-005 | Slots that start sooner than `LeadTime` from now, or later than `BookingWindow` from now, are not offered. | 1C | Planned |
-| AVL-006 | Slots are returned in UTC together with the tenant's time zone ID. | 1C | Planned |
-| AVL-007 | Availability is a snapshot. A slot shown as free can still be taken before booking; the booking itself is the final check (`BKG-009`). | 1C | Planned |
+| AVL-001 | Availability is requested for one service, one staff member, and one local date. An unknown service or staff member is `Service.NotFound` or `Staff.NotFound`; an inactive one, or a staff member who doesn't offer the service, is `Booking.ServiceNotOffered`. | 1C | Implemented |
+| AVL-002 | A slot is offered only if the service's full duration fits inside one working-hours range; the buffer after it may extend past the range. | 1C | Implemented |
+| AVL-003 | A slot is not offered if the appointment plus buffer would overlap a schedule exception or another active appointment for that staff member. | 1C | Implemented |
+| AVL-004 | Slots start at multiples of `SlotInterval` from the start of each working-hours range, in local time. | 1C | Implemented |
+| AVL-005 | Slots that start sooner than `LeadTime` from now, or later than `BookingWindow` from now, are not offered. | 1C | Implemented |
+| AVL-006 | Slots are returned in UTC together with the tenant's time zone ID. | 1C | Implemented |
+| AVL-007 | Availability is a snapshot. A slot shown as free can still be taken before booking; the booking itself is the final check (`BKG-009`). | 1D | Planned |
 
 ### 6.6 Booking and changes (BKG)
 
@@ -335,8 +336,8 @@ every setting except `Slug`, so each one is required; a missing one is a validat
 | ID | Rule | Phase | Status |
 |---|---|---|---|
 | TIME-001 | All instants are stored and returned in UTC. In JSON they end in `Z`, for example `2026-10-07T09:30:00Z`. | 1A | Implemented |
-| TIME-002 | Each tenant has one IANA time zone. Working hours, "today", local dates, and the guest limit's "same day" use it. | 1C | Planned |
-| TIME-003 | On days with a daylight saving change, local times that do not exist are skipped, and local times that occur twice are offered once (the first occurrence). | 1C | Planned |
+| TIME-002 | Each tenant has one IANA time zone. Working hours, "today", local dates, and the guest limit's "same day" use it. | 1C | Implemented |
+| TIME-003 | On days with a daylight saving change, local times that do not exist are skipped, and local times that occur twice are offered once (the first occurrence). A working-hours range that ends at a skipped time ends where the clocks land. | 1C | Implemented |
 
 ### 6.10 Notifications (NTF)
 
@@ -389,7 +390,7 @@ Every error response has a code. An error without a specific code below gets a g
 | `Booking.SlotUnavailable` | 409 | Slot overlaps an active appointment or was just taken | "That time was just booked. Please pick another." | BKG-002, BKG-009 |
 | `Booking.OutsideWorkingHours` | 422 | Not within working hours | "That time isn't available." | BKG-001 |
 | `Booking.StaffUnavailable` | 422 | Overlaps time off | "That staff member is away at that time." | BKG-003 |
-| `Booking.ServiceNotOffered` | 422 | Staff member doesn't offer the service, or either is inactive | "This service isn't available with that staff member." | BKG-004 |
+| `Booking.ServiceNotOffered` | 422 | Staff member doesn't offer the service, or either is inactive, when asking for availability or booking | "This service isn't available with that staff member." | AVL-001, BKG-004 |
 | `Booking.LeadTimeNotMet` | 422 | Too soon | "Bookings must be made at least {LeadTime} ahead." | BKG-005 |
 | `Booking.OutsideBookingWindow` | 422 | Too far ahead | "Bookings can be made up to {BookingWindow} ahead." | BKG-006 |
 | `Booking.InvalidSlot` | 422 | Start isn't an offered slot | "Please choose one of the available times." | BKG-007 |
@@ -455,8 +456,8 @@ Each question names the milestone where it must be answered. When resolved, reco
 
 | ID | Question | Proposed answer | Decide by | Status |
 |---|---|---|---|---|
-| Q-01 | What is the slot interval, and is it set per tenant or per service? | Per tenant, default 15 minutes | 1C | Open |
-| Q-02 | May buffer time extend past the end of working hours? | Yes; only the service itself must fit | 1C | Open |
+| Q-01 | What is the slot interval, and is it set per tenant or per service? | Per tenant, default 15 minutes | 1C | Resolved as proposed: per tenant, 15 minutes by default, 5 to 120 minutes (§ 4) |
+| Q-02 | May buffer time extend past the end of working hours? | Yes; only the service itself must fit | 1C | Resolved as proposed (`AVL-002`) |
 | Q-03 | Does the cancellation deadline also restrict rescheduling? | Allowed but flagged late, like cancellation | 1D | Open |
 | Q-04 | How do guests, who have no login, view, reschedule, or cancel a booking? | A signed link in the confirmation email | 1E | Open |
 | Q-05 | Can staff cancel or reschedule their own appointments, or only owners? | Owners only in Phase 1 | 1D | Open |
@@ -477,6 +478,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-07 | Milestone 1C implemented: F-040 and new F-047 (public lists of services and staff); rules AVL-001 to AVL-006, SVC-002, SVC-006, SVC-007, SCH-004, TIME-002, and TIME-003. Q-01 resolved (`SlotInterval` per tenant: 15 minutes by default, 5 to 120) and Q-02 resolved (the buffer may extend past working hours) as proposed. Refined: AVL-001 (which errors), AVL-004 (local time), TIME-003 (ranges ending in skipped time). AVL-007 moved to 1D, since it concerns booking. `Booking.ServiceNotOffered` also applies to availability. |
 | 2026-10-07 | Milestone 1B implemented: F-021, F-022, F-023, F-030, and new F-026 (staff invitations); rules SVC-001, SVC-004, SVC-005, SCH-001 to SCH-003, AUTH-005, new AUTH-011, and new CON-006; error codes `Service.NotFound`, `Staff.NotFound`, `TimeOff.NotFound`, `Staff.InvitationInvalid`, `Staff.AlreadyHasAccount`, `Staff.AccountInUse`; § 9 staff invitation lifetime; currency PHP confirmed. Refined: SVC-001 (limits), SVC-004 (staff members aren't deleted either), SVC-006 (only the business's own services), SCH-001 (owners set hours), SCH-002 (ranges are half-open). |
 | 2026-10-07 | Q-07 resolved (staff manage their own time off, owners set working hours) and Q-08 resolved as proposed (new SVC-008, Planned for 1D). Moved rules that describe availability or booking to the milestone that builds them: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 to 1C; SVC-003 and SCH-005 to 1D. SCH-005 confirmed without its (proposed) marker. |
 | 2026-10-07 | Milestone 1A implemented: F-001, F-002, F-010, F-011, F-020; rules TEN-001 to TEN-006, AUTH-001 to AUTH-004, AUTH-006, TIME-001. Rules refined while implementing: TEN-001 (an existing account adds a business with its password), TEN-002 (slug made from the name, can't change in Phase 1), TEN-003 (indexes start with `TenantId`), TEN-004 (members can still sign in), AUTH-002 (a token names no tenant when the user has no memberships; the oldest membership is the default), AUTH-004 (slugs match in any letter case), TIME-001 (JSON format). |

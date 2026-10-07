@@ -49,7 +49,7 @@ public class TenantTests
     public void Settings_replace_the_name_time_zone_and_booking_policy()
     {
         var tenant = Tenant.Register("Smile Dental", Slug.Create("smile-dental"), "Asia/Manila", Now);
-        var policy = new BookingPolicy(TimeSpan.FromMinutes(30), TimeSpan.FromDays(90), TimeSpan.FromHours(12), 2);
+        var policy = new BookingPolicy(TimeSpan.FromMinutes(30), TimeSpan.FromDays(90), TimeSpan.FromHours(12), 2, TimeSpan.FromMinutes(20));
 
         tenant.UpdateSettings("Smile Dental Makati", "America/New_York", policy);
 

@@ -19,7 +19,8 @@ public sealed record UpdateTenantSettingsRequest(
     int? LeadTimeMinutes,
     int? BookingWindowDays,
     int? CancellationDeadlineMinutes,
-    int? MaxGuestBookingsPerDay);
+    int? MaxGuestBookingsPerDay,
+    int? SlotIntervalMinutes);
 
 internal static class TenantEndpoints
 {
@@ -109,7 +110,8 @@ internal static class TenantEndpoints
                 request.LeadTimeMinutes,
                 request.BookingWindowDays,
                 request.CancellationDeadlineMinutes,
-                request.MaxGuestBookingsPerDay),
+                request.MaxGuestBookingsPerDay,
+                request.SlotIntervalMinutes),
             cancellationToken);
 
         return settings.ToHttpResult(TypedResults.Ok);
