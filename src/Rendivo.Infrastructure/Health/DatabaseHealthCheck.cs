@@ -1,10 +1,12 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Rendivo.Infrastructure.Database;
 
 namespace Rendivo.Infrastructure.Health;
 
-/// <summary>Reports whether the Rendivo database accepts connections and queries.</summary>
-internal sealed class SqlServerHealthCheck(string connectionString) : IHealthCheck
+/// <summary>Reports whether the Rendivo database is reachable and has every migration this build expects.</summary>
+internal sealed class DatabaseHealthCheck(RendivoDbContext db) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
@@ -12,14 +14,11 @@ internal sealed class SqlServerHealthCheck(string connectionString) : IHealthChe
     {
         try
         {
-            await using var connection = new SqlConnection(connectionString);
-            await connection.OpenAsync(cancellationToken);
+            var pending = await db.Database.GetPendingMigrationsAsync(cancellationToken);
 
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1";
-            await command.ExecuteScalarAsync(cancellationToken);
-
-            return HealthCheckResult.Healthy();
+            return pending.Any()
+                ? new HealthCheckResult(context.Registration.FailureStatus, "The database is missing migrations.")
+                : HealthCheckResult.Healthy();
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or OperationCanceledException)
         {

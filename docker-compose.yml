@@ -14,6 +14,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Rendivo: "Server=sqlserver,1433;Database=Rendivo;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Rendivo_Dev_Passw0rd!};TrustServerCertificate=True"
+      Email__SmtpHost: mailpit
+      Email__SmtpPort: "1025"
+      Email__ManageAppointmentUrl: "http://localhost:8080/t/{slug}/appointments/{appointmentId}?token={token}"
     depends_on:
       sqlserver:
         condition: service_healthy

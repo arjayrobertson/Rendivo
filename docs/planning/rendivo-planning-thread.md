@@ -21,6 +21,11 @@
 | 2026-09-28 | Review in Claude Code: resolved decisions #5 and #12, added decisions #13–#19, fixed the guest-limit locking gap, added pending-booking expiry, added tenant resolution by slug, snapshotted buffer and price on appointments, replaced the phasing with Phase 0–4 and Phase 1 milestones, added the brand kit, and created `docs/specification.md`. |
 | 2026-09-28 | Phase 0 built: brand kit moved to `assets/brand/`, solution scaffolded, Docker Compose and CI added. Added decisions #20–#23. |
 | 2026-09-28 | CI's Docker Compose smoke test failed because nothing created the `Rendivo` database. Added decision #24. |
+| 2026-10-07 | Milestone 1A built: tenancy and identity. Added decisions #25–#36; #32 replaces #24. Detailed the 1A entities in section 9. |
+| 2026-10-07 | Milestone 1B built: services, staff, working hours, time off, and staff invitations. Added decisions #37–#44; detailed the 1B entities in section 9. |
+| 2026-10-07 | Milestone 1C built: availability, with daylight saving handled, and public lists of services and staff. Added decisions #45–#50. |
+| 2026-10-07 | Milestone 1D built for owners and staff: booking, rescheduling, cancelling, status changes, and the concurrency guarantees. Decision #8 finalized; added decisions #51–#57; customer self-booking moved to 1E. |
+| 2026-10-07 | Milestone 1E built: customer accounts, guest and customer self-booking with email codes, manage links, code send limits, and branded emails. Phase 1 is complete. Added decisions #58–#66. |
 
 ---
 
@@ -53,7 +58,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 5 | Scope of guest limit | **Same business only (option a).** Cross-business tracking (option b) needs a query across tenants and tracks guests across unrelated businesses; it is documented in the README as a considered alternative. | Decided 2026-09-28 |
 | 6 | Guest identity | Verify guest email with a one-time code before confirming a booking | Decided |
 | 7 | Multi-tenancy | Shared database, `TenantId` column, EF Core global query filters | Decided |
-| 8 | Double-booking prevention | `sp_getapplock` per staff member + tenant-local date, inside the booking transaction, backed by an index on `(TenantId, StaffMemberId, StartUtc)`. `UPDLOCK, HOLDLOCK` remains the fallback. Proven by a 20-parallel-request test. | Recommended, finalize in milestone 1D |
+| 8 | Double-booking prevention | `sp_getapplock` per staff member + tenant-local date, inside the booking transaction, backed by an index on `(TenantId, StaffMemberId, StartUtc)`. `UPDLOCK, HOLDLOCK` remains the fallback. Proven by a 20-parallel-request test. | Decided 2026-10-07; details in #53 |
 | 9 | CQRS dispatch | Custom lightweight command/query dispatcher (MediatR moved to commercial licensing in 2025) | Decided |
 | 10 | Object mapping | Manual mapping or Mapster (AutoMapper moved to commercial licensing in 2025) | Decided |
 | 11 | Error handling | Result pattern for expected business failures; exceptions only for unexpected errors; RFC 7807 Problem Details responses | Decided |
@@ -69,7 +74,49 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 21 | Test stack | xUnit v3 on Microsoft Testing Platform, with Shouldly for assertions (FluentAssertions v8 moved to commercial licensing). NetArchTest.Rules for architecture tests. | Decided 2026-09-28 |
 | 22 | Solution and packages | `Rendivo.slnx` solution format; central package management; a repo `nuget.config` that restores from nuget.org only. | Decided 2026-09-28 |
 | 23 | Health checks | `/health/live` runs no checks; `/health/ready` checks SQL Server. | Decided 2026-09-28 |
-| 24 | Database creation before migrations | In Development, the API creates its database at startup if it is missing, retrying while SQL Server starts and never blocking the API. Replaced by applying EF Core migrations in milestone 1A. Chosen over a compose init container (Docker only) and a server-only readiness check (would not prove the app's database is reachable). | Decided 2026-09-28 |
+| 24 | Database creation before migrations | In Development, the API creates its database at startup if it is missing, retrying while SQL Server starts and never blocking the API. Replaced by applying EF Core migrations in milestone 1A. Chosen over a compose init container (Docker only) and a server-only readiness check (would not prove the app's database is reachable). | Replaced by #32 on 2026-10-07 |
+| 25 | Manager role | No Manager role between Owner and Staff in Phase 1 (Q-11); revisit after Phase 1. | Decided 2026-10-07 |
+| 26 | Tenant settings | The proposed § 4 values are confirmed, with one addition: the booking window must be longer than the lead time, or nothing could ever be booked. The API takes the lead time and cancellation deadline in minutes and the booking window in days. Slugs can't be changed in Phase 1, so public URLs and links in emails stay valid. | Decided 2026-10-07 |
+| 27 | Access tokens | JWTs signed with HS256, valid for 60 minutes, with no refresh tokens in Phase 1. A token carries the user's ID and email, at most one tenant with the user's role there, and a platform-admin claim. Signing in without choosing a tenant uses the oldest membership. The signing key comes from configuration and must be at least 32 bytes; Development has its own. Refresh tokens are left for the Phase 4 client, which is what would use them. | Decided 2026-10-07 |
+| 28 | Passwords | ASP.NET Core Identity's `PasswordHasher` (PBKDF2 with HMAC-SHA512 and 100,000 iterations) without the rest of Identity, whose user store doesn't fit global accounts with tenant memberships. Passwords are 8 to 128 characters with no composition rules (NIST SP 800-63B). Signing in with an unknown email still checks a password hash, so response times don't reveal which emails have accounts. | Decided 2026-10-07 |
+| 29 | Registering with an existing account | Registering a business with an email that already has an account adds the business to that account when the password matches. One onboarding endpoint serves new and existing owners. Like any sign-up form, it reveals that an email has an account; rate limiting arrives in Phase 3. | Decided 2026-10-07 |
+| 30 | Persistence boundary | Use cases reach the database through repositories and a unit of work defined in Application and implemented with EF Core in Infrastructure; an architecture test keeps EF Core out of Application. Every `ITenantOwned` entity gets a named EF Core query filter automatically, and only the sign-in membership lookup turns it off. Saving refuses changes to another tenant's records. Chosen over exposing the `DbContext` to Application: fewer types, but any handler could bypass the tenant filter. | Decided 2026-10-07 |
+| 31 | IDs and time | Entity IDs are version 7 GUIDs created in the domain. SQL Server doesn't sort `uniqueidentifier` by their time bits, so a table that grows large (Appointment in 1D) chooses its clustered index explicitly. Instants are UTC `DateTime` values in `datetime2`, marked UTC when read. Durations are stored as whole minutes, because SQL Server's `time` type stops at 24 hours. | Decided 2026-10-07 |
+| 32 | Migrations | EF Core migrations live in Infrastructure and are created with `dotnet-ef`, installed as a local tool. Development applies them at startup, creating the database if it's missing (replacing #24); other environments will apply them as a deployment step (Phase 3). `/health/ready` reports unhealthy while migrations are missing, and a test fails when the model has changes without a migration. | Decided 2026-10-07 |
+| 33 | Public tenant routes | Endpoints under `/t/{slug}` resolve the tenant in an endpoint filter, which returns `Tenant.NotFound` or `Tenant.Suspended`; there, the slug decides the tenant, not the token. Authorization runs before the filter, so a signed-in endpoint there must also check that the token names the same tenant (AUTH-010, 1D). | Decided 2026-10-07 |
+| 34 | Error codes for every error | Every error response has a `code`: business errors their own, and errors raised by the framework a general code for their status. Malformed requests are a 400 in every environment, where Development would otherwise throw and return a 500. Validation errors use the request's JSON field names. | Decided 2026-10-07 |
+| 35 | Database tests | One SQL Server per test run (an xUnit assembly fixture) with one shared, migrated database; tests use unique slugs and emails. The `RENDIVO_TEST_SQL_SERVER` variable points the tests at another server, such as LocalDB, on machines without Docker. CI keeps Testcontainers and never skips them. | Decided 2026-10-07 |
+| 36 | SQL Server client version | `Microsoft.Data.SqlClient` comes from EF Core (6.1.x), the version EF Core 10 is built against, instead of a direct reference to 7.1.0. | Decided 2026-10-07 |
+| 37 | Staff and working hours (Q-07) | Staff manage their own time off and can read their own working hours; only owners set working hours. | Decided 2026-10-07 |
+| 38 | Deactivating with future appointments (Q-08) | Deactivating a staff member or service is refused while it has future active appointments (SVC-008). It's built with appointments in 1D. | Decided 2026-10-07 |
+| 39 | How staff get an account | An owner creates a one-time invitation code for a staff member and shares it; the staff member accepts it at `/t/{slug}/staff-invitations/accept` with a new account, or with an existing account's password (AUTH-011). Codes are 256 random bits, stored as SHA-256 hashes, valid for 7 days, and replaced by a newer code; a concurrency token makes each work once. Chosen over owner-set passwords, which the owner would know, and over linking any account by email, which needs no consent and lets owners probe which emails have accounts. Email delivery of codes can follow in 1E. | Decided 2026-10-07 |
+| 40 | Tenant-scoped foreign keys | A tenant-owned record points at another as `(TenantId, ParentId)` against the parent's `(TenantId, Id)` key, so SQL Server itself refuses a reference across tenants. A staff member's account link points at the user's membership `(TenantId, UserId)`, so the account must belong to the same tenant. A test checks every such reference. | Decided 2026-10-07 |
+| 41 | Services and staff limits | Service durations are 1 minute to 12 hours and buffers 0 to 4 hours, in whole minutes; prices are 0 to 1,000,000 PHP with two decimals; the currency is PHP (confirmed). Services and staff members are deactivated, never deleted. | Decided 2026-10-07 |
+| 42 | Working hours API | A `PUT` replaces the whole week. Times are local `HH:mm` strings; ranges are half-open, so a range can end when the next starts; no range crosses midnight, so the latest end is 23:59. | Decided 2026-10-07 |
+| 43 | Time off API | Times are UTC instants ending in `Z`; others are refused, so an offset can't be misread. Listing shows time off that hasn't ended, unless `fromUtc` asks for earlier. | Decided 2026-10-07 |
+| 44 | Rules that need availability or booking | Rules whose effect is on availability or booking are built and tested with those milestones: SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002 in 1C; SVC-003 and SCH-005 in 1D. 1B builds the data they use. | Decided 2026-10-07 |
+| 45 | Slot interval (Q-01) | Per tenant, as part of the booking policy: 15 minutes by default, 5 to 120 minutes. Existing tenants got the default in the migration. | Decided 2026-10-07 |
+| 46 | Buffer past working hours (Q-02) | Allowed: only the service itself must fit inside a working-hours range. | Decided 2026-10-07 |
+| 47 | Availability calculation | A pure domain function. Slot starts step through each range in local wall-clock time, then every comparison uses UTC instants, so elapsed time is right across daylight saving changes. A skipped local time isn't offered, a repeated one is offered at its first occurrence, and a range ending in skipped time ends where the clocks land. Busy periods are generic: schedule exceptions now, active appointments `[StartUtc, BlockedUntilUtc)` from 1D, and a slot's buffer must not overlap them. | Decided 2026-10-07 |
+| 48 | Availability errors | Unknown IDs are `Service.NotFound` or `Staff.NotFound`; an inactive service or staff member, or one who doesn't offer the service, is `Booking.ServiceNotOffered`, as in booking (BKG-004), so clients handle one code in both places. | Decided 2026-10-07 |
+| 49 | Booking pages | Anonymous endpoints under `/t/{slug}/`: `services` (active ones, without the buffer), `staff` (active ones, optionally only those who offer a service), and `availability`. | Decided 2026-10-07 |
+| 50 | Testing daylight saving | Unit tests build time zones with fixed rules, so they don't depend on the operating system's time zone data or on future changes to it. | Decided 2026-10-07 |
+| 51 | Customer self-booking moves to 1E | Registered customers must verify their email before a booking is confirmed (Q-12, Q-10), which needs the one-time email code that 1E builds for guests. So 1D builds booking for owners and staff (owners book for walk-ins and phone customers without verification, Q-06), and 1E builds customer accounts (Q-13), account verification, and self-booking for customers and guests together, with AUTH-010. | Decided 2026-10-07 |
+| 52 | Booking questions (Q-03, Q-05, Q-06, Q-09) | As proposed: a reschedule inside the cancellation deadline is allowed and flagged late; only owners cancel and reschedule in Phase 1; owners book for customers without verification and staff don't; Completed and NoShow only once the appointment has started. | Decided 2026-10-07 |
+| 53 | Booking locks | One transaction (read committed) per booking or reschedule takes `sp_getapplock` locks owned by the transaction, keyed `(TenantId, StaffMemberId, local date)`, for every local date the appointment's `[StartUtc, BlockedUntilUtc)` touches: at most two, because a buffer may run past midnight (Q-02) and an appointment is shorter than a day. Overlapping appointments therefore share a lock. A reschedule locks its old and new days; all locks are taken in ascending order (CON-003). Every rule is checked under the locks. A lock wait over 15 seconds returns `409 Conflict`. A stress run of 300 simultaneous bookings and 40 opposing reschedules found no double booking, deadlock, or error. | Decided 2026-10-07 |
+| 54 | Appointment storage | Clustered on `(TenantId, StaffMemberId, StartUtc)`, the order overlap checks read, with a nonclustered primary key (#31). Duration, buffer, and price are copied at booking (BKG-008) and kept when rescheduled. A `rowversion` column guards every change (STS-004). References to staff, services, and customers include `TenantId` (#40). | Decided 2026-10-07 |
+| 55 | Optimistic concurrency in the API | Appointment responses include `version`, the base64 `rowversion`. Changes may send it back; if the appointment changed since, the change fails with `Appointment.ConcurrencyConflict`. Without it, simultaneous changes are still caught when saving. | Decided 2026-10-07 |
+| 56 | Order of booking checks | Lead time, booking window, working hours, slot grid, time off, then other appointments (BKG-009): the first broken rule is returned, so clients see the most basic problem first. | Decided 2026-10-07 |
+| 57 | Customers in owner bookings | Owners give the customer's name, email, and phone; the business's customer with that email is reused, or one is added. A customer is unique per business by email, as 1E's guest limit needs. | Decided 2026-10-07 |
+| 58 | One code mechanism (Q-12) | A `VerificationCode` record serves guests' bookings, unverified customers' bookings, and account verification: six digits, a salted SHA-256 hash, 10 minutes, 5 wrong attempts, used once; only the newest code for a booking or account works. Confirming a booking's code also verifies the account's email. Six digits can't be protected by hashing alone, so the short life and the attempt limit protect them. | Decided 2026-10-07 |
+| 59 | Counting wrong attempts | Attempts at one booking's or account's code take an app lock and are saved even when wrong (the transaction commits a failed attempt). Without the lock, simultaneous guesses would each see the same attempt count, and many more than five could be tried. A test sends 20 at once: five are checked. | Decided 2026-10-07 |
+| 60 | Manage links (Q-04) | A random 256-bit secret, returned once when the booking is confirmed and emailed in a link, stored as a SHA-256 hash on the appointment. Chosen over a signed token: it needs no signing key, and it is checked against the booking itself. It doesn't expire in Phase 1. The link points at the API's own endpoint (`Email:ManageAppointmentUrl`) until a client app exists. | Decided 2026-10-07 |
+| 61 | Code send limits | Counted in the database from `VerificationCodes`, across businesses, under app locks on the email address and the IP address, so they hold with several API instances and with simultaneous requests (CON-007). Chosen over ASP.NET Core's rate limiter, which counts per instance and would limit whole endpoints, including bookings by verified customers that send no code. | Decided 2026-10-07 |
+| 62 | Lock order | Guest day, then staff days, then code sends (email, then IP address); each kind in ascending order. Code attempts take their own lock alone. No request takes them in another order, so they can't deadlock (CON-003). | Decided 2026-10-07 |
+| 63 | Customer accounts (Q-13) | `POST /t/{slug}/customers` creates the account or proves an existing one's password and adds a Customer membership. A business's customer is unique by email, so the one with the account's email, perhaps from guest or owner bookings, becomes the account's. Since that history may belong to someone else until the email is verified, the account sees and changes bookings only once it is (AUTH-013). An account with another role at the business can't also be its customer. | Decided 2026-10-07 |
+| 64 | Customer routes | Customers act under `/t/{slug}/my/…` with a token for that business (AUTH-010, checked by the tenant route filter for every signed-in endpoint under `/t/{slug}`); guests act under `/t/{slug}/appointments/…` with the manage link's `token` query parameter. Request logs record the path without the query string. | Decided 2026-10-07 |
+| 65 | Email delivery | MailKit over SMTP (Mailpit locally); without `Email:SmtpHost`, emails are logged instead. The HTML uses inline styles and the brand kit's PNG logo as an inline attachment, with a plain-text copy. Emails go out after the change is saved, and a failure is logged without failing the request (NTF-005) until the Phase 2 outbox. The logo is copied into `src/` because the Docker build context leaves out `assets/`. | Decided 2026-10-07 |
+| 66 | Guest limit details | The limit counts the active appointments of the business's customer with the guest's email on the local date, including ones an owner booked, and is checked after the booking rules. It applies to guest bookings and to guests' own reschedules, not to owners or signed-in customers. | Decided 2026-10-07 |
 
 ---
 
@@ -126,38 +173,54 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 
 ### Phase 1 — Core booking MVP (7–9 weeks)
 
-#### 1A — Tenancy and identity (~1.5 weeks)
+#### 1A — Tenancy and identity (~1.5 weeks) — built 2026-10-07
 - `Tenant`, `User`, `TenantMembership`; platform-admin flag on `User`.
 - JWT per tenant, with a "switch tenant" endpoint.
 - `ITenantContext` from JWT claim or route slug.
 - EF Core global query filters; every tenant-owned index starts with `TenantId`.
 - Minimal onboarding: "register tenant" creates the tenant and its owner.
 - Tenant isolation tests.
+- Also built: the first EF Core migration (replacing #24), tenant settings, suspend and reactivate, a public
+  profile at `/t/{slug}`, the command/query dispatcher with validation, and a `code` on every error response.
+  Decisions #25–#36.
 
-#### 1B — Services and schedules (~1 week)
+#### 1B — Services and schedules (~1 week) — built 2026-10-07
 - `Service`, `StaffMember` (`UserId` nullable), `StaffService`, `WorkingHours`, `ScheduleException`.
 - Tenant time zone stored as an IANA ID.
 - Resource-based authorization: staff manage only their own time off.
 - Shifts that cross midnight are out of scope.
+- Also built: staff invitations, so staff can sign in (#39); tenant-scoped foreign keys (#40). Decisions #37–#44.
 
-#### 1C — Availability (~1 week)
+#### 1C — Availability (~1 week) — built 2026-10-07
 - Slot calculation as a pure domain function.
+- Answer Q-01 (slot interval) and Q-02 (buffer past working hours) first.
+- Public lists of active services and staff under `/t/{slug}/…`, for booking pages.
+- Complete SVC-002, SVC-006, SVC-007, SCH-004, and TIME-002, whose effect is on availability (#44).
+- Built as planned; decisions #45–#50.
 - Unit tests, including a tenant in a time zone with daylight saving time.
 
-#### 1D — Booking, the showcase feature (~2 weeks)
+#### 1D — Booking, the showcase feature (~2 weeks) — built 2026-10-07 for owners and staff
 - Book, cancel, reschedule; status state machine; late-cancellation flag.
 - `BlockedUntilUtc` and `PriceAtBooking` snapshots.
 - App lock per staff member + local date; supporting index; `RowVersion` for status changes.
 - Test: 20 parallel requests for one slot, exactly one succeeds.
+- Booking endpoints go under `/t/{slug}/…`, so a suspended tenant refuses them (TEN-004); add a TEN-004 booking test.
+  Signed-in endpoints there check that the token names the slug's tenant (AUTH-010).
+- Customer self-booking, with Q-10, Q-12, and Q-13 answered as proposed, moved to 1E (#51).
+- Built: decisions #51–#57; the 20-request test and a stress run pass.
 
-#### 1E — Guest booking (~1.5 weeks)
-- `Customer` (unique `(TenantId, NormalizedEmail)`), `GuestVerification`.
+#### 1E — Customer and guest booking (~2 weeks) — built 2026-10-07
+- Customer accounts at a business (Q-13) with a Customer membership; account email verification with the one-time
+  code (Q-12); registered customers' bookings confirmed once verified (STS-005); self-booking under `/t/{slug}/…`
+  with AUTH-010; customers and guests cancel and reschedule their own bookings.
+- `Customer` (unique `(TenantId, NormalizedEmail)`), `VerificationCode` (#58).
 - `Pending` booking with one-time code; `PendingExpiresAt`.
 - Guest lock on `(TenantId, NormalizedEmail, local date)`, acquired before the staff lock.
 - Reschedule checks the guest limit on the target day.
 - Rate limiting on code sends (per email and per IP).
 - `IEmailSender` sending to Mailpit locally; branded HTML email with the PNG logo and inline styles.
 - Test: parallel guest bookings on the same day with different staff.
+- Built: decisions #58–#66; Q-04 answered with a manage link (#60), and the § 9 values confirmed as proposed.
 
 **Done when:** tagged `v0.1`, with a README containing the logo, the pitch, a section on the concurrency tests, and local run instructions.
 
@@ -255,20 +318,27 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 
 | Entity | Scope | Key fields |
 |---|---|---|
-| Tenant | Platform | Name, Slug, TimeZoneId (IANA), LeadTime, BookingWindow, CancellationDeadline, MaxGuestBookingsPerDay |
-| User | Global (outside tenant scope) | Email (verified), PasswordHash, IsPlatformAdmin |
-| TenantMembership | Tenant | UserId, TenantId, Role |
-| StaffMember | Tenant | UserId (nullable), DisplayName, IsActive |
-| Service | Tenant | Name, Duration, Buffer, Price, IsActive |
-| StaffService | Tenant | StaffMemberId, ServiceId |
-| WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal |
-| ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason |
-| Customer | Tenant | UserId (nullable), Name, Email (normalized), Phone, EmailVerifiedAt, CreatedAt |
-| GuestVerification | Platform (short-lived) | Email, CodeHash, ExpiresAt, Attempts, ConsumedAt |
-| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAt, CancelledAt, IsLateCancellation, RowVersion |
+| Tenant | Platform | Name, Slug (unique), TimeZoneId (IANA), Status, SuspendedAtUtc, CreatedAtUtc, and a `BookingPolicy` value object stored as LeadTimeMinutes, BookingWindowMinutes, CancellationDeadlineMinutes, MaxGuestBookingsPerDay, SlotIntervalMinutes |
+| User | Global (outside tenant scope) | Email (normalized, unique), PasswordHash, IsPlatformAdmin, EmailVerifiedAtUtc (AUTH-013), CreatedAtUtc |
+| TenantMembership | Tenant | TenantId, UserId, Role (Owner, Staff, Customer), CreatedAtUtc. Unique `(TenantId, UserId)`; an index on `UserId` alone serves sign-in, the one deliberate exception to "indexes start with `TenantId`". |
+| StaffMember | Tenant | UserId (nullable; points at the user's membership in the tenant), DisplayName, IsActive, CreatedAtUtc |
+| Service | Tenant | Name, Duration and Buffer (stored as whole minutes), Price (`decimal(10,2)`, PHP), IsActive, CreatedAtUtc |
+| StaffService | Tenant | Key `(TenantId, StaffMemberId, ServiceId)`; part of the StaffMember aggregate |
+| WorkingHours | Tenant | StaffMemberId, DayOfWeek, StartLocal, EndLocal (`time(0)`); part of the StaffMember aggregate |
+| ScheduleException | Tenant | StaffMemberId, StartUtc, EndUtc, Reason, CreatedAtUtc |
+| StaffInvitation | Tenant | StaffMemberId, CodeHash (SHA-256, unique per tenant), ExpiresAtUtc, AcceptedAtUtc (concurrency token), CreatedAtUtc |
+| Customer | Tenant | UserId (nullable; points at the user's membership), Name, Email (normalized, unique per tenant), Phone, EmailVerifiedAtUtc, CreatedAtUtc |
+| VerificationCode | Tenant (the business that sent it) | Email, AppointmentId or UserId (exactly one), CodeHash (salted SHA-256), RequestedFromIp, CreatedAtUtc, ExpiresAtUtc, FailedAttempts, ConsumedAtUtc, RowVersion. Indexes on email, IP address, and account don't start with `TenantId`: the send limits count across businesses. |
+| Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
+
+Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
+WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
+`SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
+verification (1E), in `CustomerBooking`. IDs are version 7 GUIDs
+(#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
 
@@ -300,7 +370,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 ## 11. Testing strategy
 
 - **Unit tests:** domain rules, state machine transitions, availability computation (including DST), guest-limit policy.
-- **Integration tests:** real SQL Server via Testcontainers, using `WebApplicationFactory`.
+- **Integration tests:** real SQL Server via Testcontainers, using `WebApplicationFactory`. On a machine without
+  Docker, `RENDIVO_TEST_SQL_SERVER` points them at another server, such as LocalDB (#35).
 - **Concurrency tests:** parallel bookings for the same slot; parallel guest bookings on the same day with different staff.
 - **Tenant isolation tests:** Tenant A cannot read or modify Tenant B's data.
 - **Architecture tests:** enforce Clean Architecture layer boundaries.
@@ -324,10 +395,13 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 
 1. ~~Resolve the open question on guest-limit scope.~~ Done — same business only.
 2. ~~Choose the .NET version.~~ Done — .NET 10 LTS.
-3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; done when CI passes on GitHub (Docker was not available locally).
-4. Design the detailed Phase 1 database schema and domain model.
-5. Milestones 1A → 1E, updating `docs/specification.md` with each one.
+3. Phase 0: repository cleanup, solution scaffold, Docker, CI. Built 2026-09-28; merged in pull requests #1 and #2.
+4. Design the detailed Phase 1 database schema and domain model. Done for 1A (section 9); each milestone extends it.
+5. Milestones 1A → 1E, updating `docs/specification.md` with each one. Built 2026-10-07: Phase 1 is complete.
+   Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
+7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Phase 2 starts with the outbox (NTF-003), which
+   also covers emails that fail today (NTF-005).
 
 ---
 

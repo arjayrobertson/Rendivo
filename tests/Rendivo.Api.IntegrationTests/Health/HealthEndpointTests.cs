@@ -29,17 +29,28 @@ public class HealthEndpointTests
     }
 }
 
-public class ReadinessWithDatabaseTests(SqlServerFixture sqlServer) : IClassFixture<SqlServerFixture>
+public class ReadinessWithDatabaseTests(SqlServerFixture sqlServer)
 {
     [Fact]
-    public async Task Ready_returns_healthy_when_the_database_is_reachable()
+    public async Task Ready_returns_healthy_when_the_database_has_every_migration()
     {
         sqlServer.SkipIfUnavailable();
-        await using var factory = new RendivoApiFactory(sqlServer.ConnectionString);
-        using var client = factory.CreateClient();
+        using var client = sqlServer.Api.CreateClient();
 
         var response = await client.GetAsync("/health/ready", TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Ready_returns_unavailable_while_the_database_is_missing_migrations()
+    {
+        sqlServer.SkipIfUnavailable();
+        await using var factory = new RendivoApiFactory(await sqlServer.CreateEmptyDatabaseAsync("Unmigrated"));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/health/ready", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
     }
 }

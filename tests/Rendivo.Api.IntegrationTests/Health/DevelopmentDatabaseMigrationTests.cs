@@ -1,24 +1,18 @@
 using System.Net;
-using Microsoft.Data.SqlClient;
 using Rendivo.Api.IntegrationTests.Infrastructure;
 
 namespace Rendivo.Api.IntegrationTests.Health;
 
-public class DevelopmentDatabaseCreationTests(SqlServerFixture sqlServer) : IClassFixture<SqlServerFixture>
+public class DevelopmentDatabaseMigrationTests(SqlServerFixture sqlServer)
 {
     [Fact]
-    public async Task Development_startup_creates_a_missing_database_so_ready_becomes_healthy()
+    public async Task Development_startup_creates_and_migrates_a_missing_database_so_ready_becomes_healthy()
     {
         sqlServer.SkipIfUnavailable();
-        var connectionString = new SqlConnectionStringBuilder(sqlServer.ConnectionString)
-        {
-            InitialCatalog = $"Rendivo_{Guid.NewGuid():N}",
-        }.ConnectionString;
-
-        await using var factory = new RendivoApiFactory(connectionString, environment: "Development");
+        await using var factory = new RendivoApiFactory(sqlServer.NewDatabase("Development"), environment: "Development");
         using var client = factory.CreateClient();
 
-        var status = await WaitForReadyAsync(client, TimeSpan.FromSeconds(30));
+        var status = await WaitForReadyAsync(client, TimeSpan.FromSeconds(60));
 
         status.ShouldBe(HttpStatusCode.OK);
     }

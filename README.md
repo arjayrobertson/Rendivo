@@ -7,14 +7,58 @@
 **Rendivo — booked for you.** A multi-tenant booking platform for small service businesses such as clinics,
 dental offices, and salons.
 
-> **Status:** Phase 0 (foundation). The solution builds, tests, and runs; booking features arrive in Phase 1.
-> See the [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
+> **Status:** Phase 1, the core booking MVP, is built: tenancy and identity, services and schedules, availability,
+> booking by owners and staff, and self-booking by customers and guests. Phase 2 adds reliability and events. See the
+> [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
+
+## What works today
+
+- **Register a business** and become its owner; one account can own or join several businesses.
+- **Sign in** for a token that acts in one business, and **switch** to another you belong to.
+- **Public pages** at `/t/{slug}`, which return `Tenant.NotFound` or `Tenant.Suspended` when they should.
+- **Business settings** for owners: time zone, lead time, booking window, cancellation deadline, guest limit, and
+  slot interval.
+- **Suspend and reactivate businesses**, for Rendivo operators.
+- **Services** with a duration, buffer time, and price, and **staff members** with the services they offer.
+- **Weekly working hours** with breaks, and **time off** that staff manage for themselves.
+- **Staff invitations**: a one-time code lets a staff member create or link their account.
+- **Available slots** for a service with a staff member on a date, correct across daylight saving changes, and
+  public lists of a business's services and staff for its booking pages.
+- **Booking** for walk-in and phone customers, **rescheduling**, **cancelling** (late ones flagged), and marking
+  appointments **completed** or **no-show**. Staff see their own appointments.
+- **Guest booking** with email verification: the booking holds its time for 15 minutes while the guest enters a
+  six-digit code from a branded email. Guests may hold one booking a day per business by default, then are asked to
+  create an account.
+- **Customer accounts** at a business: customers book for themselves, confirmed straight away once their email is verified,
+  and see, cancel, and reschedule their bookings.
+- **Manage links**: the confirmation email links to the booking, so guests can cancel or reschedule without an account.
+- **Code limits**: codes are hashed, used once, expire in 10 minutes, and stop after 5 wrong tries; at most 3 are sent
+  to an email address and 10 requested from an IP address every 15 minutes.
+
+### Concurrency, tested
+
+- Of 20 simultaneous bookings for one slot, exactly one succeeds; the rest get `Booking.SlotUnavailable`.
+- Bookings lock the staff member's local day with SQL Server's `sp_getapplock` inside the booking transaction, and
+  every day an appointment touches, so buffers that run past midnight can't slip through.
+- Locks are taken in a fixed order, so reschedules moving appointments in opposite directions never deadlock.
+- A guest's day has its own lock, taken before the staff locks: six simultaneous bookings by one guest with six
+  different staff members stay within the guest limit.
+- Code attempts are taken one at a time and every wrong one is saved, so 20 simultaneous guesses check only five.
+- Changes carry a `rowversion`: a change based on an outdated copy fails instead of overwriting another.
+- A stress run of 300 simultaneous bookings and 40 opposing reschedules found no double booking, deadlock, or error.
+
+### Tenant isolation
+
+Tenant isolation is enforced in layers: tokens name one tenant, EF Core query filters limit every query on
+tenant-owned data, saving refuses another tenant's records, foreign keys that include `TenantId` make SQL Server
+refuse cross-tenant references, and tests cover each layer.
 
 ## Tech stack
 
-- .NET 10, ASP.NET Core Minimal APIs, Clean Architecture
-- SQL Server, EF Core (from Phase 1)
-- Serilog, RFC 7807 Problem Details, health checks, OpenAPI with Scalar
+- .NET 10, ASP.NET Core Minimal APIs, Clean Architecture with a custom command/query dispatcher
+- SQL Server, EF Core 10 (migrations, named query filters for tenant isolation)
+- JWT bearer authentication, FluentValidation
+- Serilog, RFC 7807 Problem Details with a stable error `code`, health checks, OpenAPI with Scalar
 - xUnit v3, Shouldly, Testcontainers, NetArchTest
 - Docker Compose (SQL Server, Mailpit), GitHub Actions
 
@@ -51,7 +95,8 @@ The API reference opens at http://localhost:5005/scalar.
 dotnet test --solution Rendivo.slnx
 ```
 
-Integration tests start SQL Server with Testcontainers. Without Docker they are skipped locally; in CI they must pass.
+Integration tests start SQL Server with Testcontainers. Without Docker they are skipped locally, or run against
+another SQL Server such as LocalDB when `RENDIVO_TEST_SQL_SERVER` is set; in CI they must pass.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide to running, checking, and testing before you commit.
 

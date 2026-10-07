@@ -9,6 +9,7 @@ How to run Rendivo, check it by hand, and run the tests before you commit.
 - [5. Run the tests](#5-run-the-tests)
 - [6. Before you commit](#6-before-you-commit)
 - [7. Troubleshooting](#7-troubleshooting)
+- [8. Changing the database schema](#8-changing-the-database-schema)
 
 ---
 
@@ -39,6 +40,9 @@ git config user.email "<your email>"
 
 # Packages come from nuget.org only (see nuget.config). This should list exactly one source.
 dotnet nuget list source --configfile nuget.config
+
+# Installs the repository's local tools: dotnet-ef, for database migrations (section 8).
+dotnet tool restore
 ```
 
 Do not add package sources to `nuget.config`. It clears any feeds configured on your machine so the build
@@ -57,8 +61,10 @@ docker compose up -d sqlserver mailpit
 dotnet run --project src/Rendivo.Api
 ```
 
-The API listens on **http://localhost:5005** and opens the API reference in your browser. Stop it with `Ctrl+C`,
-and stop the containers with `docker compose stop`.
+The API listens on **http://localhost:5005** and opens the API reference in your browser. In Development it applies
+the database migrations at startup, creating the `Rendivo` database if it's missing; the console shows
+`Applied 1 migration(s) to database Rendivo` the first time. Stop it with `Ctrl+C`, and stop the containers with
+`docker compose stop`.
 
 ### B. Everything in Docker (the same way CI runs it)
 
@@ -105,6 +111,58 @@ curl -i http://localhost:5005/does-not-exist         # 404, Content-Type: applic
 Then open the Scalar page and check that it loads with the Rendivo favicon. For features that send email,
 check that the message arrives in Mailpit.
 
+### Try the endpoints
+
+The quickest way is the Scalar page: register a business with **POST /tenants**, copy `accessToken` from the response,
+and paste it as the bearer token under *Authentication* to call the endpoints that need sign-in.
+
+The same with curl (bash):
+
+```bash
+# Register a business. The response is a session: an accessToken and the business it acts in.
+curl -s -X POST http://localhost:5005/tenants -H 'Content-Type: application/json' \
+  -d '{"businessName":"Smile Dental","email":"owner@example.com","password":"correct horse"}'
+
+# Sign in (the same response) and keep the token.
+TOKEN=$(curl -s -X POST http://localhost:5005/auth/sign-in -H 'Content-Type: application/json' \
+  -d '{"email":"owner@example.com","password":"correct horse"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+
+curl -i http://localhost:5005/t/smile-dental                                     # 200, the public profile
+curl -i http://localhost:5005/tenant/settings -H "Authorization: Bearer $TOKEN"  # 200, owners only
+curl -i http://localhost:5005/tenant/settings                                    # 401, code Auth.Unauthenticated
+```
+
+Booking pages read **GET /t/{slug}/services**, **GET /t/{slug}/staff**, and
+**GET /t/{slug}/availability?serviceId=…&staffMemberId=…&date=yyyy-MM-dd**, without signing in. A staff member has
+slots once they offer the service (**PUT /staff/{id}/services**) and have working hours on that day
+(**PUT /staff/{id}/working-hours**).
+
+Owners book with **POST /appointments**, giving a `startUtc` from availability and the customer's name and email;
+then **POST /appointments/{id}/reschedule**, **/cancel**, **/complete**, or **/no-show**. Send the appointment's
+`version` with a change to make it fail if someone else changed the appointment first.
+
+Guests book with **POST /t/{slug}/appointments**, giving `serviceId`, `staffMemberId`, `startUtc`, and
+`guest` (`name`, `email`, `phone`). The booking is `Pending`, and the code is emailed: open Mailpit, or, without it,
+read the API console, which logs emails it couldn't send in Development. Confirm with
+**POST /t/{slug}/appointments/{id}/verify** and `{"code":"123456"}`; the response and the confirmation email carry the
+manage link's `token`, for **GET /t/{slug}/appointments/{id}?token=…** and its **/cancel** and **/reschedule**.
+
+Customers create an account with **POST /t/{slug}/customers** (`name`, `email`, `password`) and book with
+**POST /t/{slug}/my/appointments**, using the returned token. Until their email is verified, their bookings need the
+emailed code too; **POST /t/{slug}/my/email-verification** and **/confirm** verify it directly.
+
+To act as a staff member, add one with **POST /staff**, create their invitation with
+**POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
+email and password. The response is the staff member's session.
+
+Platform admins are made directly in the database; no endpoint grants it. To try the `/platform` endpoints, make an
+account one, then sign in again for a token that says so:
+
+```bash
+docker compose exec sqlserver /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Rendivo_Dev_Passw0rd!' -C -d Rendivo \
+  -Q "UPDATE Users SET IsPlatformAdmin = 1 WHERE Email = 'owner@example.com'"
+```
+
 The console shows one Serilog line per request, for example `HTTP GET /health/live responded 200 in 0.6 ms`.
 Anything logged as `ERR` or `FTL` needs a look.
 
@@ -116,16 +174,26 @@ dotnet test --solution Rendivo.slnx
 
 Expected result: **Passed!** The summary ends with `failed: 0`.
 
-| Project | What it covers | Needs Docker |
+| Project | What it covers | Needs SQL Server |
 |---|---|---|
-| `Rendivo.Domain.UnitTests` | Domain rules | No |
-| `Rendivo.Application.UnitTests` | Use cases and validation | No |
+| `Rendivo.Domain.UnitTests` | Entities, value objects, and their rules | No |
+| `Rendivo.Application.UnitTests` | Use cases, validation, and the dispatcher, against in-memory fakes | No |
 | `Rendivo.ArchitectureTests` | Layer dependency rules | No |
-| `Rendivo.Api.IntegrationTests` | HTTP endpoints, in-memory API host | Some tests (SQL Server via Testcontainers) |
+| `Rendivo.Api.IntegrationTests` | HTTP endpoints, tokens, tenant isolation, and the EF Core model, with an in-memory API host | Most tests |
 
-Without Docker, the tests that need SQL Server are reported as **skipped**, not failed. In CI they never skip, so a
-change that touches the database is only verified once Docker is available locally or CI has run.
-The full no-Docker routine is in [docs/testing-without-docker.md](docs/testing-without-docker.md).
+The tests that need SQL Server share one server for the whole run: a Testcontainers container, which needs Docker.
+Without Docker they are reported as **skipped**, not failed. In CI they never skip.
+
+To run them against another SQL Server instead, such as LocalDB, set `RENDIVO_TEST_SQL_SERVER` to a connection string
+for the server (no database name). The tests create their own databases there and drop them when the run ends:
+
+```powershell
+$env:RENDIVO_TEST_SQL_SERVER = 'Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True'
+dotnet test --solution Rendivo.slnx
+```
+
+Use a server set aside for development. The full no-Docker routine is in
+[docs/testing-without-docker.md](docs/testing-without-docker.md).
 
 Running a subset:
 
@@ -136,8 +204,9 @@ dotnet test --project tests/Rendivo.ArchitectureTests
 # One test class
 dotnet test --project tests/Rendivo.Api.IntegrationTests --filter-class "*HealthEndpointTests"
 
-# Every test for one rule in docs/specification.md
-dotnet test --solution Rendivo.slnx --filter-trait "Rule=BKG-004"
+# Every test for one rule or feature in docs/specification.md
+dotnet test --solution Rendivo.slnx --filter-trait "Rule=TEN-002"
+dotnet test --solution Rendivo.slnx --filter-trait "Feature=F-020"
 ```
 
 Tests that verify a rule carry its ID, so `--filter-trait` finds them:
@@ -170,6 +239,7 @@ Then go through the checklist:
 
 - [ ] Build, format, and tests pass as above.
 - [ ] I ran the app and checked the endpoints I changed (section 4).
+- [ ] If I changed an entity or its mapping, I added a migration (section 8).
 - [ ] **Specification updated** if behavior changed ([docs/specification.md § 1.3](docs/specification.md#13-how-to-update-this-document)):
   rule added or edited with its status, *Implemented* only when a test carries the rule's trait, error codes in § 8,
   settings in § 4, a change log line in § 12, and *Last updated* / *Implemented through* at the top.
@@ -188,9 +258,34 @@ Once pushed, open a pull request to `main`. CI builds, runs every test with SQL 
 |---|---|
 | `The provided file path does not exist: src/Rendivo.Api` | You're not in the repository root. `cd` to the folder with `Rendivo.slnx`, or from `src/` use `--project Rendivo.Api`. |
 | `Connection string 'Rendivo' is not configured` on startup | Run with the Development environment. `dotnet run --project src/Rendivo.Api` does this through its launch profile. |
+| `Jwt:SigningKey must be at least 32 bytes` on startup | You're running outside Development, which has no signing key. Set `Jwt__SigningKey` to a secret of at least 32 bytes, or run in Development. |
 | `NU1507: There are N package sources defined` | Something removed `<clear />` or added a source in `nuget.config`. Restore it to nuget.org only. |
 | Restore hangs or tries to reach a feed that isn't nuget.org | Same as above: check `dotnet nuget list source --configfile nuget.config`. |
-| `/health/ready` returns 503 | SQL Server isn't running or isn't reachable: `docker compose ps`, then `docker compose logs sqlserver`. |
-| Integration tests are skipped | Docker isn't running. Start Docker Desktop and run the tests again. |
+| `/health/ready` returns 503 | SQL Server isn't running or isn't reachable (`docker compose ps`, then `docker compose logs sqlserver`), or the database is missing migrations. In Development the API applies them at startup; look for `Applied … migration(s)` or `Cannot reach SQL Server to apply migrations` in the console. |
+| Integration tests are skipped | Docker isn't running. Start Docker Desktop, or set `RENDIVO_TEST_SQL_SERVER` (section 5), and run the tests again. |
+| Integration tests fail to connect after setting `RENDIVO_TEST_SQL_SERVER` | The server in the variable isn't reachable, or the value has a typo. For LocalDB, `sqllocaldb info MSSQLLocalDB` shows its state. Remove the variable to skip those tests instead. |
+| `Every_model_change_has_a_migration` fails | An entity or its mapping changed without a migration. Add one (section 8). |
 | `Testing with VSTest target is no longer supported` | Use `dotnet test --solution …` or `--project …` from the repository root, where `global.json` selects Microsoft Testing Platform. |
 | Port 5005, 8080, 1433, or 8025 already in use | Stop the other process, or change the port in `launchSettings.json` or `docker-compose.yml`. |
+
+## 8. Changing the database schema
+
+Entities are mapped with EF Core in `src/Rendivo.Infrastructure/Database`. After changing an entity or its mapping,
+add a migration and review the generated files:
+
+```bash
+dotnet ef migrations add <Name> --project src/Rendivo.Infrastructure --startup-project src/Rendivo.Infrastructure --output-dir Database/Migrations
+```
+
+Running the API in Development applies new migrations at startup. Other environments will apply them as a deployment
+step. The test `Every_model_change_has_a_migration` fails while the model has changes that no migration captures.
+
+To undo a migration you haven't committed yet:
+
+```bash
+dotnet ef migrations remove --project src/Rendivo.Infrastructure --startup-project src/Rendivo.Infrastructure
+```
+
+Entities that belong to a tenant implement `ITenantOwned`. They get the tenant query filter automatically, and their
+indexes must start with `TenantId` (`TEN-003`); a test checks both. Only Infrastructure can turn the filter off, and
+only for a reason named in the code, such as finding a user's memberships at sign-in.
