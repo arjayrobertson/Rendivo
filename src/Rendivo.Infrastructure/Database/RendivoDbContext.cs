@@ -70,6 +70,8 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
 
     public DbSet<AppointmentHistoryEntry> AppointmentHistory => Set<AppointmentHistoryEntry>();
 
+    public DbSet<AppointmentReminder> AppointmentReminders => Set<AppointmentReminder>();
+
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved

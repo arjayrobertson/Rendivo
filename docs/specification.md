@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2B (domain events and appointment history): Phase 1 is complete, Phase 2 is under way
+**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2C (reminders and expiry of pending bookings): Phase 1 is complete, Phase 2 is under way
 
 ---
 
@@ -219,7 +219,7 @@ validation error rather than a 0.
 | F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
 | F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-003`, `NTF-005` |
-| F-051 | Reminder emails | Customer, Guest | 2 | Planned | `NTF-002` |
+| F-051 | Reminder emails | Customer, Guest | 2C | Implemented | `NTF-002`, `NTF-003` |
 | F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-003`, `NTF-004`, `GST-012` |
 
 ---
@@ -320,7 +320,7 @@ validation error rather than a 0.
 | GST-006 | Rescheduling is not a new booking, but when a guest reschedules through the manage link, the limit is checked for the local date the appointment moves to, not counting the appointment itself. An owner's reschedule isn't limited. | 1E | Implemented |
 | GST-007 | Entering the correct code before it expires changes the booking to `Confirmed` and sets the customer's `EmailVerifiedAtUtc`, and the account's if the customer has one (`AUTH-013`). The confirmation email follows (`NTF-004`). | 1E | Implemented |
 | GST-008 | Codes are stored hashed. A code can be used once, expires after the code lifetime (§ 9), and is locked after the maximum number of wrong attempts; simultaneous attempts are checked one at a time, so each wrong one counts. Only the newest code for a booking or an account works: asking for a new one replaces the old. | 1E | Implemented |
-| GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit. Verifying it, or asking for a new code, afterwards returns `Booking.PendingExpired`. | 1E | Implemented |
+| GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit, and soon after its status becomes `Expired` (`STS-006`). Verifying it, or asking for a new code, afterwards returns `Booking.PendingExpired`. | 1E | Implemented |
 | GST-010 | Sending codes is rate-limited per email address, counting codes sent to it by any business, and per IP address, counting codes requested from it at any business (§ 9). A refused request returns `RateLimited`; a refused booking isn't made. | 1E | Implemented |
 | GST-011 | When a guest registers, customer records at any tenant with the same verified email are linked to the new account, keeping their booking history. | 2 | Planned |
 | GST-012 | A booking confirmed by its code, or a signed-in customer's confirmed booking, gets a manage link (Q-04): its secret is returned once when the booking is confirmed and emailed (`NTF-004`), and only a hash of it is stored. Whoever has the link can see, cancel, and reschedule that booking at that business, without signing in; with a wrong or missing secret the booking isn't found. | 1E | Implemented |
@@ -330,10 +330,11 @@ validation error rather than a 0.
 | ID | Rule | Phase | Status |
 |---|---|---|---|
 | STS-001 | Allowed transitions are exactly those in the table below; any other returns `Appointment.InvalidStatusTransition`. | 1D | Implemented |
-| STS-002 | `Completed`, `NoShow`, and `Cancelled` are final. | 1D | Implemented |
+| STS-002 | `Completed`, `NoShow`, `Cancelled`, and `Expired` are final. | 1D | Implemented |
 | STS-003 | `Completed` and `NoShow` can only be set once the appointment has started (at or after `StartUtc`). | 1D | Implemented |
 | STS-004 | A status change based on an outdated copy of the appointment fails with `Appointment.ConcurrencyConflict` (`RowVersion`). | 1D | Implemented |
 | STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified, and as `Pending`, like a guest's, when it isn't (Q-10, Q-12); an owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Implemented |
+| STS-006 | A `Pending` booking that isn't confirmed by `PendingExpiresAt` becomes `Expired`, usually within seconds, unless it was cancelled first. | 2C | Implemented |
 
 | From | To | Who | Condition |
 |---|---|---|---|
@@ -342,6 +343,7 @@ validation error rather than a 0.
 | Confirmed | Cancelled | Customer, guest, owner | Late if after the deadline (`BKG-010`) |
 | Confirmed | Completed | Staff (own), owner | Once it has started (`STS-003`) |
 | Confirmed | NoShow | Staff (own), owner | Once it has started (`STS-003`) |
+| Pending | Expired | System | Not confirmed by `PendingExpiresAt` (`STS-006`) |
 
 ### 6.9 Time (TIME)
 
@@ -356,9 +358,9 @@ validation error rather than a 0.
 | ID | Rule | Phase | Status |
 |---|---|---|---|
 | NTF-001 | The verification email contains the code, its expiry time in the tenant's local time, the booking details (service, staff member, local date and times, price), and the Rendivo logo. An account's code email has no booking details. | 1E | Implemented |
-| NTF-002 | Reminder emails are sent before confirmed appointments; timing to be defined in Phase 2. | 2 | Planned |
+| NTF-002 | A confirmed appointment's customer is emailed a reminder 24 hours before it starts (§ 9), with the booking details, once for each start time: a moved appointment is reminded of its new time, and a cancelled one isn't reminded. No reminder is sent when the appointment is booked, confirmed, or moved less than 24 hours before it starts. Owners' bookings get reminders too. The reminder has no manage link, whose secret isn't stored: it points to the confirmation email's link, or, without one, to the business. | 2C | Implemented |
 | NTF-003 | Emails are saved in the outbox, in the same transaction as the change they report, and sent once it's saved. A failed send is retried, after a delay that doubles each time, until it succeeds or the email is no longer useful (§ 9); then it's given up and logged. While an email waits, its content is stored encrypted; once it's sent or given up, its content is removed. An email is sent at least once: if the API stops between sending it and recording that, it can be sent twice. | 2A | Implemented |
-| NTF-004 | When a guest's or customer's own booking is confirmed, they get a confirmation email with the booking details and its manage link (`GST-012`). Owners' bookings for customers send no email in Phase 1. | 1E | Implemented |
+| NTF-004 | When a guest's or customer's own booking is confirmed, they get a confirmation email with the booking details and its manage link (`GST-012`). Owners' bookings for customers send no confirmation email in Phase 1; they do get reminders (`NTF-002`). | 1E | Implemented |
 | NTF-005 | Emails are sent after the change they report is saved, before the response. A failed send is logged and retried (`NTF-003`); it doesn't fail or undo the request, and the customer can also ask for a new code. | 1E | Implemented |
 
 ---
@@ -367,7 +369,7 @@ validation error rather than a 0.
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| HIS-001 | Every change to an appointment is recorded in its history: booked, confirmed, rescheduled, cancelled, completed, and marked a no-show. An entry records when, who made the change (the signed-in user and their role, or no one for a guest using a code or manage link), and the appointment's status, staff member, and start afterwards; a reschedule also records where it moved from, and a late cancellation or reschedule is flagged. | 2B | Implemented |
+| HIS-001 | Every change to an appointment is recorded in its history: booked, confirmed, rescheduled, cancelled, completed, marked a no-show, and expired. An entry records when, who made the change (the signed-in user and their role, or no one for a guest using a code or manage link, or for an expiry), and the appointment's status, staff member, and start afterwards; a reschedule also records where it moved from, and a late cancellation or reschedule is flagged. | 2B | Implemented |
 | HIS-002 | A change and the event that records it are saved together, through the outbox (`NTF-003`): a change that isn't saved isn't recorded, and one that is saved is recorded, usually before the response and otherwise by the background sender. An event delivered more than once is recorded once. | 2B | Implemented |
 | HIS-003 | Owners see the history of any of the business's appointments, and staff members that of their own (`AUTH-005`); for anyone else the appointment isn't found. History can't be changed or deleted through the API. | 2B | Implemented |
 
@@ -462,6 +464,7 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Email retry limit | A code email until its code expires; a confirmation email until the appointment starts, and at most 24 hours | 2A | NTF-003 |
 | Sent and given-up emails kept | 7 days, without their content | 2A | NTF-003 |
 | Event retry limit | 7 days, with the email retry delays | 2B | HIS-002 |
+| Reminder | 24 hours before the appointment starts | 2C | NTF-002 |
 | Currency | PHP | 1B | SVC-001 |
 
 ---
@@ -480,12 +483,14 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 - Changing a tenant's slug after registration (Phase 1).
 - Deleting services or staff members; they are deactivated instead (`SVC-004`).
 - Removing a staff member's account link, or a membership, through the API.
-- Emails to customers for owners' bookings (`NTF-004`).
+- Confirmation emails for owners' bookings (`NTF-004`).
+- Choosing when reminders are sent: it's 24 hours before for every business (`NTF-002`).
 - Sending each email exactly once: rarely, an email is sent twice (`NTF-003`).
 - Changing the outbox's encryption key while emails or events wait: they can't be read, and are given up.
 - History before milestone 2B: appointments booked earlier have no entries for their earlier changes (`HIS-001`).
-- Pending bookings that expire aren't recorded in their history: expiry isn't a change anyone makes. Phase 2's cleanup
-  of expired bookings may record it.
+- Appointments confirmed before milestone 2C have no reminder scheduled, and bookings still pending when it was
+  deployed stay `Pending` after they expire, though they're no longer active (`GST-009`). Bookings already past their
+  expiry then were marked `Expired`.
 - Revoking or renewing a manage link (`GST-012`). It works as long as the booking exists.
 - Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
   request seems to come from the proxy.
@@ -521,6 +526,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-08 | Milestone 2C implemented: F-051 and NTF-002 (reminders 24 hours before), and new STS-006 (pending bookings that aren't confirmed in time become `Expired`); § 9 reminder timing; § 10 limitations for reminder timing and bookings from before 2C. Refined: GST-009 and STS-002 (`Expired`), HIS-001 (expiry is recorded), NTF-004 (owners' bookings get reminders). |
 | 2026-10-08 | Milestone 2B implemented: new F-027 (an appointment's history) and rules HIS-001 to HIS-003, built on domain events through the outbox; § 3.2 permission to view an appointment's history; § 9 event retry limit; § 10 limitations for earlier history and expired bookings. Refined: CON-008 (covers events). |
 | 2026-10-08 | Milestone 2A implemented, starting Phase 2: NTF-003 (emails through an outbox, retried until sent or no longer useful) and new CON-008 (senders never take the same email); § 9 email retry delay, retry limit, and how long sent emails are kept; § 10 limitations for duplicate emails and changing the outbox key. Refined: NTF-005 (failed sends are retried). |
 | 2026-10-07 | Milestone 1E implemented, completing Phase 1: F-041 (customers book for themselves), F-042 and F-043 for customers and guests, F-044, F-050, and new F-049 (customer accounts) and F-052 (confirmation email); rules GST-001 to GST-010, STS-005, AUTH-010, NTF-001, CON-002, and new AUTH-012, AUTH-013, GST-012, NTF-004, NTF-005, and CON-007. Q-04 resolved: a manage link with a random secret, stored as a hash. The § 9 values for codes and pending bookings confirmed as proposed. Error codes `Guest.CodeInvalid`, `Guest.CodeExpired`, `Guest.TooManyAttempts`, and `Guest.BookingExpired` renamed to `Verification.CodeInvalid`, `Verification.CodeExpired`, `Verification.TooManyAttempts`, and `Booking.PendingExpired`, since customers with accounts use them too; added `Auth.WrongTenant`, `Customer.AlreadyRegistered`, `Customer.EmailNotVerified`, and `Customer.EmailAlreadyVerified`. Refined: GST-003, GST-006, GST-008, GST-010, CON-003. |

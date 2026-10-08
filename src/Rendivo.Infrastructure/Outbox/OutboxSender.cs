@@ -157,6 +157,7 @@ internal sealed partial class OutboxSender(
         {
             NotificationOutbox.VerificationCodeType => emails.SendVerificationCodeAsync(Read<VerificationCodeNotification>(json), cancellationToken),
             NotificationOutbox.BookingConfirmedType => emails.SendBookingConfirmedAsync(Read<BookingConfirmedNotification>(json), cancellationToken),
+            NotificationOutbox.AppointmentReminderType => emails.SendAppointmentReminderAsync(Read<AppointmentReminderNotification>(json), cancellationToken),
             _ => throw new UnreadableMessageException($"Its type, {message.Type}, is unknown."),
         };
     }

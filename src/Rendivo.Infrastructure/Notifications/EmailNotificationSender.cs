@@ -92,6 +92,34 @@ internal sealed class EmailNotificationSender(
         return SendAsync(notification.To, subject, html, text, business, cancellationToken);
     }
 
+    /// <summary>NTF-002: the booking, and how to change it.</summary>
+    public Task SendAppointmentReminderAsync(AppointmentReminderNotification notification, CancellationToken cancellationToken)
+    {
+        var business = notification.Business;
+        var start = Local(notification.Booking.StartUtc, business);
+        var subject = $"Reminder: {notification.Booking.ServiceName} at {business.Name}, {DateOf(start)} at {TimeOf(start)}";
+        var change = notification.HasManageLink
+            ? "To reschedule or cancel, use the link in your booking confirmation email."
+            : $"To reschedule or cancel, contact {business.Name}.";
+
+        var html = $"""
+            <p style="margin:0 0 12px;">Hi {Html(notification.Name)},</p>
+            <p style="margin:0 0 20px;">This is a reminder of your booking at {Html(business.Name)}.</p>
+            {BookingTable(notification.Booking, business)}
+            <p style="margin:20px 0 0;color:{Colors.Muted};font-size:14px;">{Html(change)}</p>
+            """;
+        var text = $"""
+            Hi {notification.Name},
+
+            This is a reminder of your booking at {business.Name}.
+
+            {BookingText(notification.Booking, business)}
+            {change}
+            """;
+
+        return SendAsync(notification.To, subject, html, text, business, cancellationToken);
+    }
+
     private static string BookingTable(BookingDetails booking, BusinessDetails business)
     {
         var start = Local(booking.StartUtc, business);

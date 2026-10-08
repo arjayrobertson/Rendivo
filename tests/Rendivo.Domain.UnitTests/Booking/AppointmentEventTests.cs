@@ -86,6 +86,37 @@ public class AppointmentEventTests
     }
 
     [Fact]
+    [Trait("Rule", "STS-006")]
+    [Trait("Rule", "GST-009")]
+    public void A_pending_booking_expires_only_once_past_its_expiry()
+    {
+        var appointment = Appointment.BookPending(Guid.NewGuid(), Guid.NewGuid(), Cleaning(), Guid.NewGuid(), Start, Now);
+        appointment.ClearDomainEvents();
+        var expiry = appointment.PendingExpiresAtUtc!.Value;
+
+        appointment.Expire(expiry.AddSeconds(-1)).IsFailure.ShouldBeTrue();
+        appointment.Expire(expiry).IsSuccess.ShouldBeTrue();
+
+        appointment.Status.ShouldBe(AppointmentStatus.Expired);
+        appointment.HasExpiredAt(expiry).ShouldBeTrue();
+        appointment.IsActiveAt(Now).ShouldBeFalse();
+        appointment.DomainEvents.ShouldHaveSingleItem().ShouldBeOfType<AppointmentExpired>().Status.ShouldBe(AppointmentStatus.Expired);
+        appointment.Confirm(Now).Error.ShouldBe(BookingErrors.PendingExpired);
+        appointment.Cancel(Now, Deadline).Error.ShouldBe(AppointmentErrors.InvalidStatusTransition);
+    }
+
+    [Fact]
+    [Trait("Rule", "STS-006")]
+    public void Only_a_pending_booking_expires()
+    {
+        var confirmed = Book();
+
+        confirmed.Expire(Now.AddDays(1)).IsFailure.ShouldBeTrue();
+
+        confirmed.Status.ShouldBe(AppointmentStatus.Confirmed);
+    }
+
+    [Fact]
     public void A_refused_change_raises_nothing()
     {
         var appointment = Book();

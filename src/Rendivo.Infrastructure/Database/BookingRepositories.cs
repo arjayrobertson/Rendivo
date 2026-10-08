@@ -113,6 +113,14 @@ internal sealed class AppointmentHistoryRepository(RendivoDbContext db) : IAppoi
     public void Add(AppointmentHistoryEntry entry) => db.AppointmentHistory.Add(entry);
 }
 
+internal sealed class AppointmentReminderRepository(RendivoDbContext db) : IAppointmentReminderRepository
+{
+    public Task<bool> ExistsAsync(Guid appointmentId, DateTime startUtc, CancellationToken cancellationToken) =>
+        db.AppointmentReminders.AnyAsync(reminder => reminder.AppointmentId == appointmentId && reminder.StartUtc == startUtc, cancellationToken);
+
+    public void Add(AppointmentReminder reminder) => db.AppointmentReminders.Add(reminder);
+}
+
 internal sealed class VerificationCodeRepository(RendivoDbContext db) : IVerificationCodeRepository
 {
     public Task<VerificationCode?> GetLatestForAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken) =>

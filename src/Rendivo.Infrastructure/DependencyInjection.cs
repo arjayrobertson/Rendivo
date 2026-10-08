@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<IVerificationCodeRepository, VerificationCodeRepository>();
         services.AddScoped<IAppointmentHistoryRepository, AppointmentHistoryRepository>();
+        services.AddScoped<IAppointmentReminderRepository, AppointmentReminderRepository>();
         services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
 
         var email = configuration.GetSection(EmailOptions.SectionName);
@@ -85,6 +86,7 @@ public static class DependencyInjection
         services.AddScoped<IOutbox, OutboxDelivery>();
         services.AddScoped<INotificationOutbox, NotificationOutbox>();
         services.AddScoped<DomainEventOutbox>();
+        services.AddScoped<IEventScheduler, EventScheduler>();
         services.AddHostedService<OutboxProcessor>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();

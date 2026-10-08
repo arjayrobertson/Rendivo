@@ -11,6 +11,9 @@ public enum AppointmentStatus
     Cancelled,
     Completed,
     NoShow,
+
+    /// <summary>Was <c>Pending</c>, and its email wasn't verified in time (STS-006).</summary>
+    Expired,
 }
 
 /// <summary>A booking of one service with one staff member for one customer.</summary>
@@ -109,8 +112,9 @@ public sealed class Appointment : Entity, ITenantOwned
     public static Appointment BookPending(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
         Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Pending, nowUtc), nowUtc);
 
-    /// <summary>Pending, but no longer active because its email wasn't verified in time (GST-009).</summary>
-    public bool HasExpiredAt(DateTime nowUtc) => Status == AppointmentStatus.Pending && PendingExpiresAtUtc <= nowUtc;
+    /// <summary>Not active because its email wasn't verified in time (GST-009): expired, or pending past its expiry.</summary>
+    public bool HasExpiredAt(DateTime nowUtc) =>
+        Status == AppointmentStatus.Expired || (Status == AppointmentStatus.Pending && PendingExpiresAtUtc <= nowUtc);
 
     /// <summary>Confirmed, or pending and not expired. Only active appointments block time and count toward limits.</summary>
     public bool IsActiveAt(DateTime nowUtc) =>
@@ -132,6 +136,19 @@ public sealed class Appointment : Entity, ITenantOwned
 
         Status = AppointmentStatus.Confirmed;
         Raise(new AppointmentConfirmed(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
+        return Result.Success();
+    }
+
+    /// <summary>Pending to Expired, once it's past its expiry without being confirmed (STS-006).</summary>
+    public Result Expire(DateTime nowUtc)
+    {
+        if (Status != AppointmentStatus.Pending || PendingExpiresAtUtc > nowUtc)
+        {
+            return Result.Failure(AppointmentErrors.InvalidStatusTransition);
+        }
+
+        Status = AppointmentStatus.Expired;
+        Raise(new AppointmentExpired(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
         return Result.Success();
     }
 

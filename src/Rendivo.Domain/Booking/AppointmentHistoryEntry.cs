@@ -11,6 +11,7 @@ public enum AppointmentHistoryKind
     Cancelled,
     Completed,
     NoShow,
+    Expired,
 }
 
 /// <summary>
@@ -80,6 +81,7 @@ public sealed class AppointmentHistoryEntry : Entity, ITenantOwned
         AppointmentCancelled cancelled => new(change, AppointmentHistoryKind.Cancelled, byUserId, byRole) { IsLate = cancelled.IsLate },
         AppointmentCompleted => new(change, AppointmentHistoryKind.Completed, byUserId, byRole),
         AppointmentMarkedNoShow => new(change, AppointmentHistoryKind.NoShow, byUserId, byRole),
+        AppointmentExpired => new(change, AppointmentHistoryKind.Expired, byUserId, byRole),
         _ => throw new ArgumentOutOfRangeException(nameof(change), change.GetType().Name, "Not a change the history records."),
     };
 }

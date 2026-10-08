@@ -50,3 +50,25 @@ public sealed record AppointmentCompleted(
 public sealed record AppointmentMarkedNoShow(
     Guid AppointmentId, Guid TenantId, AppointmentStatus Status, Guid StaffMemberId, DateTime StartUtc, DateTime OccurredAtUtc)
     : AppointmentEvent(AppointmentId, TenantId, Status, StaffMemberId, StartUtc, OccurredAtUtc);
+
+/// <summary>A pending booking that wasn't confirmed in time (STS-006).</summary>
+public sealed record AppointmentExpired(
+    Guid AppointmentId, Guid TenantId, AppointmentStatus Status, Guid StaffMemberId, DateTime StartUtc, DateTime OccurredAtUtc)
+    : AppointmentEvent(AppointmentId, TenantId, Status, StaffMemberId, StartUtc, OccurredAtUtc);
+
+/// <summary>
+/// The time to remind the customer of an appointment starting at <paramref name="StartUtc"/> has come (NTF-002).
+/// Scheduled, not raised by a change: the appointment may have moved or been cancelled since.
+/// </summary>
+public sealed record AppointmentReminderDue(Guid AppointmentId, Guid TenantId, DateTime StartUtc, DateTime OccurredAtUtc)
+    : IDomainEvent, ITenantOwned
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+}
+
+/// <summary>A pending booking's expiry has come (STS-006). Scheduled; it may have been confirmed or cancelled since.</summary>
+public sealed record PendingAppointmentExpiryDue(Guid AppointmentId, Guid TenantId, DateTime OccurredAtUtc)
+    : IDomainEvent, ITenantOwned
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+}
