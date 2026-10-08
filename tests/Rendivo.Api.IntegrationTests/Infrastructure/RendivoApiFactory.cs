@@ -20,6 +20,9 @@ public sealed class RendivoApiFactory(string connectionString, string environmen
     /// <summary>The key the test host signs and validates access tokens with.</summary>
     public const string SigningKey = "rendivo-integration-tests-signing-key-0123456789";
 
+    /// <summary>The key the test host encrypts outbox messages with.</summary>
+    public const string OutboxPayloadKey = "wb4w89jTAP1FN1xniI65bn0BBXhSELzu14GvMJ0MRfU=";
+
     public CapturedEmails Emails { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -27,6 +30,11 @@ public sealed class RendivoApiFactory(string connectionString, string environmen
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Rendivo", connectionString);
         builder.UseSetting("Jwt:SigningKey", SigningKey);
+        builder.UseSetting("Outbox:PayloadKey", OutboxPayloadKey);
+
+        // Failed emails are retried within a test's patience (NTF-003).
+        builder.UseSetting("Outbox:PollInterval", "00:00:00.200");
+        builder.UseSetting("Outbox:RetryDelay", "00:00:00.200");
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailTransport>(Emails);

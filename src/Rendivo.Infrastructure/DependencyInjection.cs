@@ -15,6 +15,7 @@ using Rendivo.Infrastructure.Authentication;
 using Rendivo.Infrastructure.Database;
 using Rendivo.Infrastructure.Health;
 using Rendivo.Infrastructure.Notifications;
+using Rendivo.Infrastructure.Outbox;
 
 namespace Rendivo.Infrastructure;
 
@@ -26,7 +27,7 @@ public static class DependencyInjection
     public const string ReadyTag = "ready";
 
     /// <summary>
-    /// Adds the database, repositories, password hashing, and email. The host registers the
+    /// Adds the database, repositories, password hashing, and email through the outbox. The host registers the
     /// <see cref="Application.Abstractions.Tenancy.ITenantContext"/> the database filters by.
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -50,7 +51,7 @@ public static class DependencyInjection
 
         var email = configuration.GetSection(EmailOptions.SectionName);
         services.Configure<EmailOptions>(email);
-        services.AddSingleton<INotificationSender, EmailNotificationSender>();
+        services.AddSingleton<EmailNotificationSender>();
         if (string.IsNullOrWhiteSpace(email[nameof(EmailOptions.SmtpHost)]))
         {
             services.AddSingleton<IEmailTransport, LogEmailTransport>();
@@ -59,6 +60,20 @@ public static class DependencyInjection
         {
             services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
         }
+
+        services.AddOptions<OutboxOptions>()
+            .Bind(configuration.GetSection(OutboxOptions.SectionName))
+            .Validate(
+                outbox => outbox.HasValidPayloadKey(),
+                $"Outbox:PayloadKey must be {OutboxOptions.PayloadKeyBytes} bytes in base64. "
+                + "Outside Development, set it with the Outbox__PayloadKey environment variable.")
+            .Validate(outbox => outbox.PollInterval > TimeSpan.Zero, "Outbox:PollInterval must be positive.")
+            .Validate(outbox => outbox.RetryDelay > TimeSpan.Zero, "Outbox:RetryDelay must be positive.")
+            .ValidateOnStart();
+        services.AddSingleton<OutboxPayloadProtector>();
+        services.AddScoped<OutboxSender>();
+        services.AddScoped<INotificationOutbox, NotificationOutbox>();
+        services.AddHostedService<OutboxProcessor>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.TryAddSingleton(TimeProvider.System);

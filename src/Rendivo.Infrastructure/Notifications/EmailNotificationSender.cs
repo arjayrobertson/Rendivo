@@ -8,12 +8,12 @@ namespace Rendivo.Infrastructure.Notifications;
 
 /// <summary>
 /// Sends notifications as branded emails: HTML with inline styles and the Rendivo logo, plus a plain-text copy.
-/// Times are shown in the business's time zone.
+/// Times are shown in the business's time zone. A failed send throws, and the outbox retries it (NTF-003).
 /// </summary>
 internal sealed class EmailNotificationSender(
     IEmailTransport transport,
     IOptions<EmailOptions> options,
-    ILogger<EmailNotificationSender> logger) : INotificationSender
+    ILogger<EmailNotificationSender> logger)
 {
     public const string LogoContentId = "logo@rendivo";
 
@@ -165,15 +165,11 @@ internal sealed class EmailNotificationSender(
         {
             await transport.SendAsync(email, cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException && options.Value.LogBodies)
         {
-            // The change the email reports is saved; the customer can ask for a new code (NTF-005). The outbox in
-            // Phase 2 retries instead (NTF-003).
-            logger.LogError(exception, "Couldn't send the email \"{Subject}\" to {To}.", subject, to);
-            if (options.Value.LogBodies)
-            {
-                logger.LogInformation("The email that wasn't sent:\n{Body}", text);
-            }
+            // In development, the code or link is at hand even without a mail server. The outbox retries the send.
+            logger.LogInformation("Couldn't send the email \"{Subject}\" to {To}; it will be retried. Its text:\n{Body}", subject, to, text);
+            throw;
         }
     }
 

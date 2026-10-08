@@ -143,7 +143,7 @@ then **POST /appointments/{id}/reschedule**, **/cancel**, **/complete**, or **/n
 
 Guests book with **POST /t/{slug}/appointments**, giving `serviceId`, `staffMemberId`, `startUtc`, and
 `guest` (`name`, `email`, `phone`). The booking is `Pending`, and the code is emailed: open Mailpit, or, without it,
-read the API console, which logs emails it couldn't send in Development. Confirm with
+read the API console, which logs the text of emails it couldn't send in Development (and keeps retrying them). Confirm with
 **POST /t/{slug}/appointments/{id}/verify** and `{"code":"123456"}`; the response and the confirmation email carry the
 manage link's `token`, for **GET /t/{slug}/appointments/{id}?token=…** and its **/cancel** and **/reschedule**.
 
@@ -259,6 +259,8 @@ Once pushed, open a pull request to `main`. CI builds, runs every test with SQL 
 | `The provided file path does not exist: src/Rendivo.Api` | You're not in the repository root. `cd` to the folder with `Rendivo.slnx`, or from `src/` use `--project Rendivo.Api`. |
 | `Connection string 'Rendivo' is not configured` on startup | Run with the Development environment. `dotnet run --project src/Rendivo.Api` does this through its launch profile. |
 | `Jwt:SigningKey must be at least 32 bytes` on startup | You're running outside Development, which has no signing key. Set `Jwt__SigningKey` to a secret of at least 32 bytes, or run in Development. |
+| `Outbox:PayloadKey must be 32 bytes in base64` on startup | You're running outside Development, which has no outbox key. Set `Outbox__PayloadKey` to 32 random bytes in base64, for example from `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` in PowerShell, or run in Development. |
+| An email didn't arrive in Mailpit | It's retried until sent (NTF-003): start Mailpit and it arrives within seconds to minutes. `Couldn't send outbox message` warnings in the console show each failed attempt. |
 | `NU1507: There are N package sources defined` | Something removed `<clear />` or added a source in `nuget.config`. Restore it to nuget.org only. |
 | Restore hangs or tries to reach a feed that isn't nuget.org | Same as above: check `dotnet nuget list source --configfile nuget.config`. |
 | `/health/ready` returns 503 | SQL Server isn't running or isn't reachable (`docker compose ps`, then `docker compose logs sqlserver`), or the database is missing migrations. In Development the API applies them at startup; look for `Applied … migration(s)` or `Cannot reach SQL Server to apply migrations` in the console. |

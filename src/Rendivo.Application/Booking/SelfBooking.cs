@@ -122,7 +122,7 @@ internal sealed class SelfBookingDesk(
     ICustomerRepository customers,
     IAppointmentRepository appointments,
     VerificationCodeIssuer codes,
-    INotificationSender notifications,
+    INotificationOutbox notifications,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -133,9 +133,8 @@ internal sealed class SelfBookingDesk(
         CancellationToken cancellationToken)
     {
         var (tenant, service, staffMember) = target;
-        Func<Task>? notify = null;
 
-        var booked = await unitOfWork.InTransactionAsync<AppointmentResponse>(
+        return await unitOfWork.InTransactionAsync<AppointmentResponse>(
             async transactionToken =>
             {
                 // The guest's day first, then the staff days (CON-003), then the code sends.
@@ -187,7 +186,7 @@ internal sealed class SelfBookingDesk(
 
                     var notification = new VerificationCodeNotification(
                         customer.Email.Value, customer.Name, target.Business, issued.Value.PlainCode, issued.Value.Code.ExpiresAtUtc, target.Details(appointment));
-                    notify = () => notifications.SendVerificationCodeAsync(notification, CancellationToken.None);
+                    notifications.Add(notification);
                 }
                 else
                 {
@@ -198,20 +197,13 @@ internal sealed class SelfBookingDesk(
 
                     var notification = new BookingConfirmedNotification(
                         customer.Email.Value, customer.Name, target.Business, target.Details(appointment), manageToken);
-                    notify = () => notifications.SendBookingConfirmedAsync(notification, CancellationToken.None);
+                    notifications.Add(notification);
                 }
 
+                // The email is saved with the booking, and sent once it's committed (NTF-003).
                 await unitOfWork.SaveChangesAsync(transactionToken);
                 return AppointmentResponse.From(appointment, customer);
             },
             cancellationToken);
-
-        // Only once the booking is saved, and even if the client has gone (NTF-005).
-        if (booked.IsSuccess && notify is not null)
-        {
-            await notify();
-        }
-
-        return booked;
     }
 }

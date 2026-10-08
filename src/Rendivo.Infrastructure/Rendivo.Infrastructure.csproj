@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Rendivo.Api.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The brand kit's logo for emails (NTF-001). A copy, because the Docker build context leaves out assets/. -->
     <EmbeddedResource Include="Notifications/rendivo-logo.png" LogicalName="rendivo-logo.png" />
   </ItemGroup>

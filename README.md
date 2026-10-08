@@ -34,6 +34,8 @@ dental offices, and salons.
 - **Manage links**: the confirmation email links to the booking, so guests can cancel or reschedule without an account.
 - **Code limits**: codes are hashed, used once, expire in 10 minutes, and stop after 5 wrong tries; at most 3 are sent
   to an email address and 10 requested from an IP address every 15 minutes.
+- **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
+  the background when the mail server fails, until they're sent or no longer useful. Waiting emails are encrypted.
 
 ### Concurrency, tested
 
@@ -45,6 +47,7 @@ dental offices, and salons.
   different staff members stay within the guest limit.
 - Code attempts are taken one at a time and every wrong one is saved, so 20 simultaneous guesses check only five.
 - Changes carry a `rowversion`: a change based on an outdated copy fails instead of overwriting another.
+- Outbox senders take due emails with `READPAST` and a lease: with four senders at once, each of 30 emails is sent once.
 - A stress run of 300 simultaneous bookings and 40 opposing reschedules found no double booking, deadlock, or error.
 
 ### Tenant isolation

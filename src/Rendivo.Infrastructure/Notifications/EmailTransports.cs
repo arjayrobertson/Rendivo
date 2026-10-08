@@ -25,7 +25,7 @@ internal sealed class SmtpEmailTransport(IOptions<EmailOptions> options) : IEmai
         message.Subject = email.Subject;
         message.Body = body.ToMessageBody();
 
-        // The request waits for the send until the Phase 2 outbox (NTF-003), so don't let a slow server hold it long.
+        // A request waits for the emails it saved to be sent, and a sender's lease must outlast a send (NTF-003).
         using var client = new SmtpClient { Timeout = (int)TimeSpan.FromSeconds(10).TotalMilliseconds };
 
         // Registered only when Email:SmtpHost is set.
