@@ -63,6 +63,7 @@ app.MapServiceEndpoints();
 app.MapStaffEndpoints();
 app.MapBookingPageEndpoints();
 app.MapAppointmentEndpoints();
+app.MapCustomerEndpoints();
 app.MapCustomerAccountEndpoints();
 app.MapCustomerBookingEndpoints();
 app.MapPlatformEndpoints();

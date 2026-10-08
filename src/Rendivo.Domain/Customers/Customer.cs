@@ -76,5 +76,14 @@ public sealed class Customer : Entity, ITenantOwned
     }
 
     /// <summary>Records that the customer proved they receive mail at their email. The first time is kept.</summary>
-    public void MarkEmailVerified(DateTime nowUtc) => EmailVerifiedAtUtc ??= nowUtc;
+    public void MarkEmailVerified(DateTime nowUtc)
+    {
+        if (EmailVerifiedAtUtc is not null)
+        {
+            return;
+        }
+
+        EmailVerifiedAtUtc = nowUtc;
+        Raise(new CustomerEmailVerified(Id, TenantId, nowUtc));
+    }
 }

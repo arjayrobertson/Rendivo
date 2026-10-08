@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Booking;
+using Rendivo.Application.Customers;
 using Rendivo.Application.Verification;
 using Rendivo.Domain.Booking;
 using Rendivo.Domain.Customers;
@@ -26,6 +27,14 @@ internal sealed class CustomerRepository(RendivoDbContext db) : ICustomerReposit
 
     public async Task<IReadOnlyList<Customer>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         ids.Count == 0 ? [] : await db.Customers.Where(customer => ids.Contains(customer.Id)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Customer>> SearchByNameAsync(string? search, int limit, CancellationToken cancellationToken) =>
+        await db.Customers
+            .Where(customer => string.IsNullOrEmpty(search) || customer.Name.Contains(search))
+            .OrderBy(customer => customer.Name)
+            .ThenBy(customer => customer.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
 
     public void Add(Customer customer) => db.Customers.Add(customer);
 }
@@ -58,6 +67,31 @@ internal sealed class AppointmentRepository(RendivoDbContext db) : IAppointmentR
                 && appointment.StartUtc < toUtc
                 && appointment.BlockedUntilUtc > fromUtc)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, CustomerOutcomes>> CountOutcomesAsync(
+        IReadOnlyCollection<Guid> customerIds,
+        CancellationToken cancellationToken)
+    {
+        if (customerIds.Count == 0)
+        {
+            return new Dictionary<Guid, CustomerOutcomes>();
+        }
+
+        // Counted from the appointments, so the counts are always current (decision #85).
+        var counts = await db.Appointments
+            .Where(appointment => customerIds.Contains(appointment.CustomerId)
+                && (appointment.Status == AppointmentStatus.Completed || appointment.Status == AppointmentStatus.NoShow))
+            .GroupBy(appointment => appointment.CustomerId)
+            .Select(group => new
+            {
+                CustomerId = group.Key,
+                Completed = group.Count(appointment => appointment.Status == AppointmentStatus.Completed),
+                NoShows = group.Count(appointment => appointment.Status == AppointmentStatus.NoShow),
+            })
+            .ToListAsync(cancellationToken);
+
+        return counts.ToDictionary(count => count.CustomerId, count => new CustomerOutcomes(count.Completed, count.NoShows));
+    }
 
     public async Task<IReadOnlyList<Appointment>> ListForCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
         await db.Appointments
@@ -96,6 +130,19 @@ internal sealed class AppointmentRepository(RendivoDbContext db) : IAppointmentR
     private IQueryable<Appointment> Active(DateTime nowUtc) =>
         db.Appointments.Where(appointment => appointment.Status == AppointmentStatus.Confirmed
             || (appointment.Status == AppointmentStatus.Pending && appointment.PendingExpiresAtUtc > nowUtc));
+}
+
+internal sealed class CustomerDirectory(RendivoDbContext db) : ICustomerDirectory
+{
+    public async Task<IReadOnlyList<Guid>> ListTenantsWithUnlinkedCustomerAsync(EmailAddress email, CancellationToken cancellationToken) =>
+        // Across tenants on purpose (GST-011): only the businesses' IDs leave this query; each is then linked acting
+        // in its own tenant.
+        await db.Customers
+            .IgnoreQueryFilters([RendivoDbContext.TenantFilter])
+            .Where(customer => customer.Email == email && customer.UserId == null)
+            .Select(customer => customer.TenantId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 }
 
 internal sealed class AppointmentHistoryRepository(RendivoDbContext db) : IAppointmentHistoryRepository

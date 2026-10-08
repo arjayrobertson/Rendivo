@@ -29,6 +29,7 @@
 | 2026-10-08 | Phase 2 split into milestones 2A–2E. Milestone 2A built: emails go through an outbox and are retried. Added decisions #67–#73. |
 | 2026-10-08 | Milestone 2B built: domain events through the outbox, and appointment history as their first consumer. Added decisions #74–#78. |
 | 2026-10-08 | Milestone 2C built: reminder emails, and pending bookings that expire, both on events scheduled through the outbox. Added decisions #79–#83. |
+| 2026-10-08 | Milestone 2D built: linking customers to accounts, per business or at every business by configuration, and owners' customer list with no-show counts. Added decisions #84–#87. |
 
 ---
 
@@ -137,6 +138,10 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 81 | Expired bookings (STS-006) | Booking a pending appointment schedules its expiry; when due, a booking still `Pending` becomes `Expired`, a final status recorded in its history by no one. This replaces the cleanup job the plan listed: nothing scans for expired bookings. The migration expired those already past their expiry. | Decided 2026-10-08 |
 | 82 | What handlers save | After an event's handlers run, the outbox messages they saved are sent at once, like a request's (#68): a reminder's email, or the event of an expiry, isn't held for a lease. | Decided 2026-10-08 |
 | 83 | History covers every change | A unit test fails if `AppointmentHistoryRecorder` doesn't handle every kind of `AppointmentEvent`, since a missing handler loses events silently. | Decided 2026-10-08 |
+| 84 | Linking customers to accounts (GST-011) | Both ways, chosen by the platform setting `Customers:AccountLinking` (§ 9.2 of the specification): `PerBusiness` by default, which is AUTH-012 as built in 1E; or `AllBusinesses`, as GST-011 first read. A platform setting rather than a business's: linking at every business is a decision about the platform's accounts, not one business's data. | Decided 2026-10-08 |
+| 85 | Linking at every business | Driven by events: verifying an account's email (`AccountEmailVerified`) finds the businesses with an unlinked customer with that email, a query across tenants that returns only their IDs, and publishes a `CustomerAccountLinkDue` for each, which links the customer acting in that business's tenant; a customer verified later (`CustomerEmailVerified`) links to a verified account. A business where the account has another role is skipped. Linking needs the account's email verified, so it never reveals another person's bookings. | Decided 2026-10-08 |
+| 86 | No-show tracking | Owners see each customer's completed appointments and no-shows, through `GET /customers` and `GET /customers/{id}`; nothing acts on them yet. The counts are computed from appointments when read, rather than kept on the customer by events: always correct, with no duplicate-delivery handling, and the appointment index on `(TenantId, CustomerId, StartUtc)` serves them. | Decided 2026-10-08 |
+| 87 | Configuration reference | The specification lists every setting the API reads, with its default (§ 9.2), alongside the defaults and limits (§ 9.1), so operators have one place to look. | Decided 2026-10-08 |
 
 ---
 
@@ -272,6 +277,13 @@ Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status 
 - Tests: a reminder's timing and content, a moved appointment reminded once for its new time, a cancelled one not at
   all, a reminder due six times sent once; a pending booking expiring, and a confirmed one not.
 
+#### 2D — Account linking and no-show counts — built 2026-10-08
+- Linking customers to accounts per business, or at every business with `Customers:AccountLinking` (GST-011, #84, #85).
+- Owners' customer list with completed appointments and no-shows (F-028, CUS-001, #86).
+- The configuration reference in the specification (#87).
+- Tests: linking in each mode, including a guest verified after the account and an account that is staff elsewhere;
+  the counts, searching, and access.
+
 #### Phase 2 scope
 - Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
 - Reminder emails from events.
@@ -387,7 +399,8 @@ Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCrea
 WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
 verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`; AppointmentHistoryEntry (2B), in
-`AppointmentHistory`; AppointmentReminder and the `Expired` status (2C), in `RemindersAndExpiry`. IDs are version 7 GUIDs
+`AppointmentHistory`; AppointmentReminder and the `Expired` status (2C), in `RemindersAndExpiry`; the cross-business customer email index
+(2D), in `CustomerLinking`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -451,8 +464,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
    Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
-   2026-10-08, followed the same day by 2B (domain events and appointment history) and 2C (reminders and expiry); next
-   is 2D, linking guest bookings to a new account (GST-011) and no-show tracking (#67).
+   2026-10-08, followed the same day by 2B (domain events and appointment history), 2C (reminders and expiry), and 2D
+   (account linking and no-show counts); next is 2E, OpenTelemetry (#67), which completes Phase 2.
 
 ---
 

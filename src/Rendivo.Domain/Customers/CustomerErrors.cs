@@ -15,4 +15,7 @@ public static class CustomerErrors
 
     public static readonly Error EmailAlreadyVerified = Error.Conflict(
         "Customer.EmailAlreadyVerified", "Your email address is already verified.");
+
+    /// <summary>Unknown, or another business's customer (TEN-005).</summary>
+    public static readonly Error NotFound = Error.NotFound("Customer.NotFound", "We couldn't find this customer.");
 }

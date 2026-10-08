@@ -39,6 +39,8 @@ dental offices, and salons.
   arrives twice.
 - **Reminders** a day before each confirmed appointment, sent once even if it's moved or the reminder is retried, and
   never for a cancelled one. Pending bookings that aren't confirmed in time become `Expired`.
+- **Customer records** for owners, with each customer's completed appointments and no-shows. Guest bookings join a
+  customer's account when they register: at that business by default, or at every business by configuration.
 - **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
   the background when the mail server fails, until they're sent or no longer useful. Waiting emails are encrypted.
 

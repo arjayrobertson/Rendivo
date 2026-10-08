@@ -40,6 +40,8 @@ internal sealed class DomainEventOutbox(OutboxWriter writer, ICurrentUser curren
 /// <summary>Schedules events in the outbox of the scope's database context (decision #79).</summary>
 internal sealed class EventScheduler(RendivoDbContext db, DomainEventOutbox domainEvents) : IEventScheduler
 {
+    public void Publish(IDomainEvent domainEvent) => db.OutboxMessages.Add(domainEvents.ToMessage(domainEvent));
+
     public void Schedule(IDomainEvent domainEvent, DateTime dueAtUtc, DateTime expiresAtUtc) =>
         db.OutboxMessages.Add(domainEvents.ToMessage(domainEvent, dueAtUtc, expiresAtUtc));
 }
