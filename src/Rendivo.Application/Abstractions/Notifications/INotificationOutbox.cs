@@ -24,6 +24,17 @@ public sealed record BookingConfirmedNotification(
     BookingDetails Booking,
     string ManageToken);
 
+/// <summary>A reminder of a confirmed appointment (NTF-002).</summary>
+/// <param name="HasManageLink">
+/// Whether the confirmation email had a manage link (GST-012). The reminder can't repeat it, since only its hash is stored.
+/// </param>
+public sealed record AppointmentReminderNotification(
+    string To,
+    string Name,
+    BusinessDetails Business,
+    BookingDetails Booking,
+    bool HasManageLink);
+
 /// <summary>
 /// Tells customers about their bookings through the outbox (NTF-003). A notification added here is saved by the unit
 /// of work's next save, in the same transaction as the change it reports, so it exists exactly when the change does.
@@ -35,4 +46,6 @@ public interface INotificationOutbox
     void Add(VerificationCodeNotification notification);
 
     void Add(BookingConfirmedNotification notification);
+
+    void Add(AppointmentReminderNotification notification);
 }

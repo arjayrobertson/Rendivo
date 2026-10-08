@@ -157,6 +157,31 @@ namespace Rendivo.Infrastructure.Database.Migrations
                     b.ToTable("AppointmentHistory", (string)null);
                 });
 
+            modelBuilder.Entity("Rendivo.Domain.Booking.AppointmentReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AppointmentId", "StartUtc")
+                        .IsUnique();
+
+                    b.ToTable("AppointmentReminders", (string)null);
+                });
+
             modelBuilder.Entity("Rendivo.Domain.Catalog.Service", b =>
                 {
                     b.Property<Guid>("Id")
@@ -652,6 +677,16 @@ namespace Rendivo.Infrastructure.Database.Migrations
                 });
 
             modelBuilder.Entity("Rendivo.Domain.Booking.AppointmentHistoryEntry", b =>
+                {
+                    b.HasOne("Rendivo.Domain.Booking.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AppointmentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Rendivo.Domain.Booking.AppointmentReminder", b =>
                 {
                     b.HasOne("Rendivo.Domain.Booking.Appointment", null)
                         .WithMany()

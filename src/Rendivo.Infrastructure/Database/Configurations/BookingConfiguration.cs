@@ -95,6 +95,24 @@ internal sealed class AppointmentHistoryEntryConfiguration : IEntityTypeConfigur
     }
 }
 
+internal sealed class AppointmentReminderConfiguration : IEntityTypeConfiguration<AppointmentReminder>
+{
+    public void Configure(EntityTypeBuilder<AppointmentReminder> builder)
+    {
+        builder.ToTable("AppointmentReminders");
+        builder.HasKey(reminder => reminder.Id);
+        builder.Property(reminder => reminder.Id).ValueGeneratedNever();
+
+        builder.HasOne<Appointment>().WithMany()
+            .HasForeignKey(reminder => new { reminder.TenantId, reminder.AppointmentId })
+            .HasPrincipalKey(appointment => new { appointment.TenantId, appointment.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // One reminder per appointment and start, even when its event arrives twice (NTF-002).
+        builder.HasIndex(reminder => new { reminder.TenantId, reminder.AppointmentId, reminder.StartUtc }).IsUnique();
+    }
+}
+
 internal sealed class VerificationCodeConfiguration : IEntityTypeConfiguration<VerificationCode>
 {
     public void Configure(EntityTypeBuilder<VerificationCode> builder)

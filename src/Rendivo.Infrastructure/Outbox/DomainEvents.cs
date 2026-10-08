@@ -7,6 +7,7 @@ using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Tenants;
+using Rendivo.Infrastructure.Database;
 
 namespace Rendivo.Infrastructure.Outbox;
 
@@ -24,17 +25,29 @@ internal sealed class DomainEventOutbox(OutboxWriter writer, ICurrentUser curren
     /// <summary>How long an event is retried, at most.</summary>
     public static readonly TimeSpan RetryLimit = TimeSpan.FromDays(7);
 
-    public OutboxMessage ToMessage(IDomainEvent domainEvent)
+    public OutboxMessage ToMessage(IDomainEvent domainEvent) =>
+        ToMessage(domainEvent, dueAtUtc: null, timeProvider.GetUtcNow().UtcDateTime + RetryLimit);
+
+    /// <summary>An event to hand to its handlers at <paramref name="dueAtUtc"/>, or once it's saved without one.</summary>
+    public OutboxMessage ToMessage(IDomainEvent domainEvent, DateTime? dueAtUtc, DateTime expiresAtUtc)
     {
         var envelope = new DomainEventEnvelope(
             JsonSerializer.SerializeToElement(domainEvent, domainEvent.GetType()), currentUser.UserId, currentUser.Role);
-        return writer.Create(TypePrefix + domainEvent.GetType().Name, envelope, timeProvider.GetUtcNow().UtcDateTime + RetryLimit);
+        return writer.Create(TypePrefix + domainEvent.GetType().Name, envelope, expiresAtUtc, dueAtUtc);
     }
 }
 
+/// <summary>Schedules events in the outbox of the scope's database context (decision #79).</summary>
+internal sealed class EventScheduler(RendivoDbContext db, DomainEventOutbox domainEvents) : IEventScheduler
+{
+    public void Schedule(IDomainEvent domainEvent, DateTime dueAtUtc, DateTime expiresAtUtc) =>
+        db.OutboxMessages.Add(domainEvents.ToMessage(domainEvent, dueAtUtc, expiresAtUtc));
+}
+
 /// <summary>
-/// Hands a domain event from the outbox to its handlers, in a scope of its own that acts in the event's tenant. A
-/// handler that throws fails the message, which is retried, so every handler sees it again.
+/// Hands a domain event from the outbox to its handlers, in a scope of its own that acts in the event's tenant, then
+/// sends what they saved to the outbox. A handler that throws fails the message, which is retried, so every handler
+/// sees it again.
 /// </summary>
 internal sealed class DomainEventDispatcher(IServiceScopeFactory scopeFactory)
 {
@@ -78,6 +91,9 @@ internal sealed class DomainEventDispatcher(IServiceScopeFactory scopeFactory)
         {
             await invoke(handler!, domainEvent, actor, cancellationToken);
         }
+
+        // Such as the events of the changes they made, and their emails.
+        await scope.ServiceProvider.GetRequiredService<IOutbox>().SendSavedAsync(cancellationToken);
     }
 
     private static Task InvokeAsync<TEvent>(object handler, IDomainEvent domainEvent, EventActor actor, CancellationToken cancellationToken)

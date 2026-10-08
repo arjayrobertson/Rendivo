@@ -28,6 +28,7 @@
 | 2026-10-07 | Milestone 1E built: customer accounts, guest and customer self-booking with email codes, manage links, code send limits, and branded emails. Phase 1 is complete. Added decisions #58–#66. |
 | 2026-10-08 | Phase 2 split into milestones 2A–2E. Milestone 2A built: emails go through an outbox and are retried. Added decisions #67–#73. |
 | 2026-10-08 | Milestone 2B built: domain events through the outbox, and appointment history as their first consumer. Added decisions #74–#78. |
+| 2026-10-08 | Milestone 2C built: reminder emails, and pending bookings that expire, both on events scheduled through the outbox. Added decisions #79–#83. |
 
 ---
 
@@ -131,6 +132,11 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 76 | Appointment history | The first consumer of events (F-027): `AppointmentHistory` rows keyed by the event's ID, so a second delivery is skipped, or refused by the key if it races. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)`, the order they're read. Owners see any appointment's history and staff their own, through `GET /appointments/{id}/history`. Chosen over writing history in the request's transaction: simpler, but it would leave the outbox's event path without a consumer until reminders. | Decided 2026-10-08 |
 | 77 | Event retries | The email retry delays (#71); an event is given up after 7 days. | Decided 2026-10-08 |
 | 78 | Who made a change | The signed-in user's ID and role when the change is saved; neither for guests acting with a code or manage link. Pending bookings that expire aren't recorded, since no one makes that change; the 2C cleanup may record expiry. | Decided 2026-10-08 |
+| 79 | Scheduled events | An event can be scheduled for later (`IEventScheduler`): it's an outbox message whose first attempt is in the future, handled like any other event when it comes due. Its handler checks the appointment as it is then, since it may have changed. Chosen over a polling job, which would query every business's appointments outside the tenant filter (#30) and need its own way to share work between instances. | Decided 2026-10-08 |
+| 80 | Reminders (NTF-002) | 24 hours before the start, for every business (§ 9). Scheduled whenever an appointment is confirmed at a time: booked confirmed, confirmed with its code, or moved while confirmed; not when that's already less than 24 hours ahead. When due, it's sent only if the appointment is still confirmed at that start, hasn't started, and wasn't reminded. Sent reminders are rows in `AppointmentReminders`, unique per appointment and start, so a reminder goes once, and sending it doesn't change the appointment's `rowversion` (STS-004) under an owner editing it. Owners' bookings are reminded too: a reminder helps the business, and the owner gave the customer's email. Reminders carry no manage link, since only its hash is stored. | Decided 2026-10-08 |
+| 81 | Expired bookings (STS-006) | Booking a pending appointment schedules its expiry; when due, a booking still `Pending` becomes `Expired`, a final status recorded in its history by no one. This replaces the cleanup job the plan listed: nothing scans for expired bookings. The migration expired those already past their expiry. | Decided 2026-10-08 |
+| 82 | What handlers save | After an event's handlers run, the outbox messages they saved are sent at once, like a request's (#68): a reminder's email, or the event of an expiry, isn't held for a lease. | Decided 2026-10-08 |
+| 83 | History covers every change | A unit test fails if `AppointmentHistoryRecorder` doesn't handle every kind of `AppointmentEvent`, since a missing handler loses events silently. | Decided 2026-10-08 |
 
 ---
 
@@ -259,6 +265,13 @@ Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status 
 - Tests: every kind of change and who made it, a change refused for an outdated version isn't recorded, an event
   delivered seven times is recorded once, and an event its request didn't send is recorded in the background.
 
+#### 2C — Reminders and expiry — built 2026-10-08
+- Events scheduled through the outbox (#79).
+- Reminder emails a day before confirmed appointments, once per start time (NTF-002, #80).
+- Pending bookings become `Expired` when they aren't confirmed in time, instead of a cleanup job (STS-006, #81).
+- Tests: a reminder's timing and content, a moved appointment reminded once for its new time, a cancelled one not at
+  all, a reminder due six times sent once; a pending booking expiring, and a confirmed one not.
+
 #### Phase 2 scope
 - Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
 - Reminder emails from events.
@@ -364,6 +377,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | VerificationCode | Tenant (the business that sent it) | Email, AppointmentId or UserId (exactly one), CodeHash (salted SHA-256), RequestedFromIp, CreatedAtUtc, ExpiresAtUtc, FailedAttempts, ConsumedAtUtc, RowVersion. Indexes on email, IP address, and account don't start with `TenantId`: the send limits count across businesses. |
 | Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
 | AppointmentHistoryEntry (2B) | Tenant | Id (the event's), AppointmentId, Kind, Status, StaffMemberId, StartUtc, PreviousStaffMemberId, PreviousStartUtc, IsLate, ByUserId, ByRole, OccurredAtUtc. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)` |
+| AppointmentReminder (2C) | Tenant | AppointmentId, StartUtc, SentAtUtc. Unique `(TenantId, AppointmentId, StartUtc)` |
 | OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc. Filtered index on `NextAttemptAtUtc` for pending messages. |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
@@ -373,7 +387,7 @@ Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCrea
 WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
 verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`; AppointmentHistoryEntry (2B), in
-`AppointmentHistory`. IDs are version 7 GUIDs
+`AppointmentHistory`; AppointmentReminder and the `Expired` status (2C), in `RemindersAndExpiry`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -437,8 +451,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
    Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
-   2026-10-08, and 2B (domain events and appointment history) the same day; next is 2C, reminder emails (NTF-002) and
-   the cleanup of expired `Pending` bookings (#67).
+   2026-10-08, followed the same day by 2B (domain events and appointment history) and 2C (reminders and expiry); next
+   is 2D, linking guest bookings to a new account (GST-011) and no-show tracking (#67).
 
 ---
 

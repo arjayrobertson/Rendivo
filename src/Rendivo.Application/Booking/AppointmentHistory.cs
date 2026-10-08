@@ -83,7 +83,8 @@ internal sealed class AppointmentHistoryRecorder(IAppointmentHistoryRepository h
         IDomainEventHandler<AppointmentRescheduled>,
         IDomainEventHandler<AppointmentCancelled>,
         IDomainEventHandler<AppointmentCompleted>,
-        IDomainEventHandler<AppointmentMarkedNoShow>
+        IDomainEventHandler<AppointmentMarkedNoShow>,
+        IDomainEventHandler<AppointmentExpired>
 {
     public Task HandleAsync(AppointmentBooked domainEvent, EventActor actor, CancellationToken cancellationToken) =>
         RecordAsync(domainEvent, actor, cancellationToken);
@@ -101,6 +102,9 @@ internal sealed class AppointmentHistoryRecorder(IAppointmentHistoryRepository h
         RecordAsync(domainEvent, actor, cancellationToken);
 
     public Task HandleAsync(AppointmentMarkedNoShow domainEvent, EventActor actor, CancellationToken cancellationToken) =>
+        RecordAsync(domainEvent, actor, cancellationToken);
+
+    public Task HandleAsync(AppointmentExpired domainEvent, EventActor actor, CancellationToken cancellationToken) =>
         RecordAsync(domainEvent, actor, cancellationToken);
 
     private async Task RecordAsync(AppointmentEvent change, EventActor actor, CancellationToken cancellationToken)

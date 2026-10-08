@@ -11,11 +11,18 @@ internal sealed class OutboxWriter(OutboxPayloadProtector protector, TimeProvide
     private readonly List<Guid> _created = [];
 
     /// <summary>A message for <paramref name="payload"/>, to add to the database context with the change it belongs to.</summary>
-    public OutboxMessage Create<TPayload>(string type, TPayload payload, DateTime expiresAtUtc)
+    /// <param name="dueAtUtc">
+    /// When to send it, for a scheduled message; the background sender sends it then. Without it, this scope sends it
+    /// once it's saved.
+    /// </param>
+    public OutboxMessage Create<TPayload>(string type, TPayload payload, DateTime expiresAtUtc, DateTime? dueAtUtc = null)
     {
         var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         var id = Guid.CreateVersion7();
-        _created.Add(id);
+        if (dueAtUtc is null)
+        {
+            _created.Add(id);
+        }
 
         return new OutboxMessage
         {
@@ -24,8 +31,9 @@ internal sealed class OutboxWriter(OutboxPayloadProtector protector, TimeProvide
             Payload = protector.Protect(id, JsonSerializer.SerializeToUtf8Bytes(payload)),
             CreatedAtUtc = nowUtc,
 
-            // This scope sends it once it's saved; the background sender takes it only if that doesn't happen.
-            NextAttemptAtUtc = nowUtc + OutboxSender.Lease,
+            // A scheduled message waits until it's due. Otherwise this scope sends it once it's saved, and the
+            // background sender takes it only if that doesn't happen.
+            NextAttemptAtUtc = dueAtUtc ?? nowUtc + OutboxSender.Lease,
             ExpiresAtUtc = expiresAtUtc,
             Status = OutboxMessageStatus.Pending,
         };

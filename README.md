@@ -37,6 +37,8 @@ dental offices, and salons.
 - **Appointment history**: every change to an appointment, with when and who made it, for owners and the appointment's
   staff member. It's built from domain events delivered through the outbox, and recorded once even if an event
   arrives twice.
+- **Reminders** a day before each confirmed appointment, sent once even if it's moved or the reminder is retried, and
+  never for a cancelled one. Pending bookings that aren't confirmed in time become `Expired`.
 - **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
   the background when the mail server fails, until they're sent or no longer useful. Waiting emails are encrypted.
 
