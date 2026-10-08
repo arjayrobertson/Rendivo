@@ -100,14 +100,14 @@ public sealed class Appointment : Entity, ITenantOwned
 
     /// <summary>A confirmed booking that keeps the service's duration, buffer, and price as they are now (BKG-008).</summary>
     public static Appointment Book(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
-        new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Confirmed, nowUtc);
+        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Confirmed, nowUtc), nowUtc);
 
     /// <summary>
     /// A booking that waits <see cref="PendingLifetime"/> for the customer to verify their email (GST-002). It holds
     /// its time until then (GST-009).
     /// </summary>
     public static Appointment BookPending(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
-        new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Pending, nowUtc);
+        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Pending, nowUtc), nowUtc);
 
     /// <summary>Pending, but no longer active because its email wasn't verified in time (GST-009).</summary>
     public bool HasExpiredAt(DateTime nowUtc) => Status == AppointmentStatus.Pending && PendingExpiresAtUtc <= nowUtc;
@@ -131,6 +131,7 @@ public sealed class Appointment : Entity, ITenantOwned
         }
 
         Status = AppointmentStatus.Confirmed;
+        Raise(new AppointmentConfirmed(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
         return Result.Success();
     }
 
@@ -153,6 +154,7 @@ public sealed class Appointment : Entity, ITenantOwned
         Status = AppointmentStatus.Cancelled;
         CancelledAtUtc = nowUtc;
         IsLateCancellation = nowUtc > StartUtc - cancellationDeadline;
+        Raise(new AppointmentCancelled(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc, IsLateCancellation));
 
         return Result.Success();
     }
@@ -169,13 +171,16 @@ public sealed class Appointment : Entity, ITenantOwned
             return Result.Failure(AppointmentErrors.InvalidStatusTransition);
         }
 
-        IsLateReschedule |= nowUtc > StartUtc - cancellationDeadline;
+        var isLate = nowUtc > StartUtc - cancellationDeadline;
+        IsLateReschedule |= isLate;
+        var (previousStaffMemberId, previousStartUtc) = (StaffMemberId, StartUtc);
         var duration = Duration;
         var buffer = Buffer;
         StaffMemberId = staffMemberId;
         StartUtc = startUtc;
         EndUtc = startUtc + duration;
         BlockedUntilUtc = EndUtc + buffer;
+        Raise(new AppointmentRescheduled(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc, previousStaffMemberId, previousStartUtc, isLate));
 
         return Result.Success();
     }
@@ -194,6 +199,16 @@ public sealed class Appointment : Entity, ITenantOwned
         }
 
         Status = status;
+        Raise(status == AppointmentStatus.Completed
+            ? new AppointmentCompleted(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc)
+            : new AppointmentMarkedNoShow(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
         return Result.Success();
+    }
+
+    private static Appointment Booked(Appointment appointment, DateTime nowUtc)
+    {
+        appointment.Raise(new AppointmentBooked(
+            appointment.Id, appointment.TenantId, appointment.Status, appointment.StaffMemberId, appointment.StartUtc, nowUtc));
+        return appointment;
     }
 }

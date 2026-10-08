@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
         AddHandlers(services, assembly, typeof(ICommandHandler<,>));
         AddHandlers(services, assembly, typeof(IQueryHandler<,>));
+        AddHandlers(services, assembly, typeof(IDomainEventHandler<>));
 
         return services;
     }

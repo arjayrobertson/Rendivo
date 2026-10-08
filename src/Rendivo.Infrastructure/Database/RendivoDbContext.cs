@@ -21,14 +21,32 @@ namespace Rendivo.Infrastructure.Database;
 /// The Rendivo database. Every tenant-owned entity (<see cref="ITenantOwned"/>) gets a query filter that limits
 /// queries to the current tenant (TEN-003), and saving refuses changes to another tenant's records (TEN-005).
 /// </summary>
-public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options, ITenantContext tenantContext)
-    : DbContext(options), IUnitOfWork
+/// <remarks>
+/// Saving also moves the domain events of the entities saved into the outbox, in the same transaction (HIS-002), when
+/// the context has a <see cref="DomainEventOutbox"/>: contexts created outside dependency injection, as in tests, don't.
+/// </remarks>
+public sealed class RendivoDbContext : DbContext, IUnitOfWork
 {
     /// <summary>The name of the tenant query filter, for the few queries that must cross tenants on purpose.</summary>
     public const string TenantFilter = "Tenant";
 
     private static readonly PropertyInfo CurrentTenantIdProperty =
         typeof(RendivoDbContext).GetProperty(nameof(CurrentTenantId), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private readonly ITenantContext _tenantContext;
+    private readonly DomainEventOutbox? _domainEvents;
+
+    public RendivoDbContext(DbContextOptions<RendivoDbContext> options, ITenantContext tenantContext)
+        : this(options, tenantContext, domainEvents: null)
+    {
+    }
+
+    internal RendivoDbContext(DbContextOptions<RendivoDbContext> options, ITenantContext tenantContext, DomainEventOutbox? domainEvents)
+        : base(options)
+    {
+        _tenantContext = tenantContext;
+        _domainEvents = domainEvents;
+    }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
@@ -50,11 +68,13 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
 
     public DbSet<VerificationCode> VerificationCodes => Set<VerificationCode>();
 
+    public DbSet<AppointmentHistoryEntry> AppointmentHistory => Set<AppointmentHistoryEntry>();
+
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved
     // after this context was created (public routes resolve it from the slug). No tenant matches no rows.
-    private Guid? CurrentTenantId => tenantContext.TenantId;
+    private Guid? CurrentTenantId => _tenantContext.TenantId;
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken) =>
         await SaveChangesAsync(cancellationToken);
@@ -82,23 +102,44 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         EnsureChangesStayInTenant();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var events = AddDomainEventsToOutbox();
+        try
+        {
+            var saved = base.SaveChanges(acceptAllChangesOnSuccess);
+            events.Saved();
+            return saved;
+        }
+        catch
+        {
+            events.NotSaved();
+            throw;
+        }
     }
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         EnsureChangesStayInTenant();
+        var events = AddDomainEventsToOutbox();
         try
         {
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            events.Saved();
+            return saved;
         }
         catch (DbUpdateConcurrencyException exception)
         {
+            events.NotSaved();
             throw new ConcurrencyConflictException("A changed record was changed by another request since it was read.", exception);
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
+            events.NotSaved();
             throw new UniqueConstraintException("A unique index rejected the change.", exception);
+        }
+        catch
+        {
+            events.NotSaved();
+            throw;
         }
     }
 
@@ -117,11 +158,34 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
+            if (entityType.ClrType.IsAssignableTo(typeof(Entity)))
+            {
+                modelBuilder.Entity(entityType.ClrType).Ignore(nameof(Entity.DomainEvents));
+            }
+
             if (entityType.ClrType.IsAssignableTo(typeof(ITenantOwned)))
             {
                 modelBuilder.Entity(entityType.ClrType).HasQueryFilter(TenantFilter, TenantFilterFor(entityType.ClrType));
             }
         }
+    }
+
+    // HIS-002: the events are saved with the change that raised them, and stay on their entities until it is saved.
+    private DomainEventsBeingSaved AddDomainEventsToOutbox()
+    {
+        if (_domainEvents is null)
+        {
+            return DomainEventsBeingSaved.None;
+        }
+
+        var raisers = ChangeTracker.Entries<Entity>()
+            .Where(entry => entry.State != EntityState.Detached && entry.Entity.DomainEvents.Count > 0)
+            .Select(entry => entry.Entity)
+            .ToList();
+        var messages = raisers.SelectMany(entity => entity.DomainEvents).Select(_domainEvents.ToMessage).ToList();
+        OutboxMessages.AddRange(messages);
+
+        return new DomainEventsBeingSaved(this, raisers, messages);
     }
 
     // entity => entity.TenantId == this.CurrentTenantId
@@ -138,7 +202,7 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
     // (registering a business adds its owner's membership before anyone acts in it).
     private void EnsureChangesStayInTenant()
     {
-        var currentTenantId = tenantContext.TenantId;
+        var currentTenantId = _tenantContext.TenantId;
         var newTenantIds = ChangeTracker.Entries<Tenant>()
             .Where(entry => entry.State == EntityState.Added)
             .Select(entry => entry.Entity.Id)
@@ -157,6 +221,28 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
                 throw new InvalidOperationException(
                     $"Refusing to save a {entry.Metadata.ClrType.Name} of tenant {tenantId} while acting in "
                     + $"{currentTenantId?.ToString() ?? "no tenant"} (TEN-005).");
+            }
+        }
+    }
+
+    private sealed class DomainEventsBeingSaved(RendivoDbContext db, IReadOnlyList<Entity> raisers, IReadOnlyList<OutboxMessage> messages)
+    {
+        public static readonly DomainEventsBeingSaved None = new(null!, [], []);
+
+        public void Saved()
+        {
+            foreach (var entity in raisers)
+            {
+                entity.ClearDomainEvents();
+            }
+        }
+
+        // The events stay on their entities for a later save; their messages go.
+        public void NotSaved()
+        {
+            foreach (var message in messages)
+            {
+                db.Entry(message).State = EntityState.Detached;
             }
         }
     }

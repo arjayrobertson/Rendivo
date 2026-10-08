@@ -73,6 +73,28 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
     }
 }
 
+internal sealed class AppointmentHistoryEntryConfiguration : IEntityTypeConfiguration<AppointmentHistoryEntry>
+{
+    public void Configure(EntityTypeBuilder<AppointmentHistoryEntry> builder)
+    {
+        builder.ToTable("AppointmentHistory");
+
+        // Rows are stored in the order they're read: one appointment's changes by time (#31). The key is the event's ID,
+        // so an event recorded twice is refused (HIS-002).
+        builder.HasKey(entry => entry.Id).IsClustered(false);
+        builder.Property(entry => entry.Id).ValueGeneratedNever();
+        builder.HasIndex(entry => new { entry.TenantId, entry.AppointmentId, entry.OccurredAtUtc }).IsClustered();
+
+        builder.HasOne<Appointment>().WithMany()
+            .HasForeignKey(entry => new { entry.TenantId, entry.AppointmentId })
+            .HasPrincipalKey(appointment => new { appointment.TenantId, appointment.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property(entry => entry.Kind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(entry => entry.Status).HasConversion<string>().HasMaxLength(20);
+    }
+}
+
 internal sealed class VerificationCodeConfiguration : IEntityTypeConfiguration<VerificationCode>
 {
     public void Configure(EntityTypeBuilder<VerificationCode> builder)

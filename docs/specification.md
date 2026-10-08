@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2A (reliable email through an outbox): Phase 1 is complete, Phase 2 has begun
+**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2B (domain events and appointment history): Phase 1 is complete, Phase 2 is under way
 
 ---
 
@@ -71,8 +71,8 @@ Update it **in the same commit or pull request as the code change**, never after
 | Guide | Audience | Build from |
 |---|---|---|
 | Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, and the *User message* column of § 8 |
-| Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8 |
-| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8 |
+| Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8, § 6.11 |
+| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11 |
 | Platform admin guide | Rendivo operators | § 5 (Platform features), § 6.1, § 6.2 |
 | Developer onboarding | New contributors | Whole document, plus the planning thread |
 
@@ -90,6 +90,7 @@ Guides only describe items with status **Implemented**.
 | Staff member | A person who performs services and has a schedule. May or may not have a login. |
 | Customer | A person who books appointments at a tenant. Either a guest or registered. |
 | Guest | A customer with a verified email and no Rendivo account. |
+| Appointment history | The record of every change to an appointment: what changed, when, and who made it. |
 | Registered customer | A customer linked to a Rendivo user account. |
 | Service | Something a tenant offers, with a duration, buffer time, and price. |
 | Buffer time | Time blocked *after* a service before the staff member's next appointment (cleanup, notes). |
@@ -142,6 +143,7 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | Set working hours | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View working hours | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View, add, and remove time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
+| View an appointment's history | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View all tenant appointments | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View appointments | ✅ | 🔸 | 🔸 once their email is verified | 🔸 via link | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -199,6 +201,7 @@ validation error rather than a 0.
 | F-024 | View all appointments | Owner | 1D | Implemented | — |
 | F-025 | Dashboard statistics | Owner | 3 | Planned | — |
 | F-026 | Invite staff members to sign in | Owner, Staff | 1B | Implemented | `AUTH-011`, `CON-006` |
+| F-027 | View an appointment's history | Owner, Staff | 2B | Implemented | `HIS-001`–`HIS-003` |
 | **Staff** | | | | | |
 | F-030 | Add and remove own time off | Staff | 1B | Implemented | `AUTH-005`, `SCH-004`, `SCH-005` |
 | F-031 | View own appointments | Staff | 1D | Implemented | `AUTH-005` |
@@ -360,6 +363,14 @@ validation error rather than a 0.
 
 ---
 
+### 6.11 Appointment history (HIS)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| HIS-001 | Every change to an appointment is recorded in its history: booked, confirmed, rescheduled, cancelled, completed, and marked a no-show. An entry records when, who made the change (the signed-in user and their role, or no one for a guest using a code or manage link), and the appointment's status, staff member, and start afterwards; a reschedule also records where it moved from, and a late cancellation or reschedule is flagged. | 2B | Implemented |
+| HIS-002 | A change and the event that records it are saved together, through the outbox (`NTF-003`): a change that isn't saved isn't recorded, and one that is saved is recorded, usually before the response and otherwise by the background sender. An event delivered more than once is recorded once. | 2B | Implemented |
+| HIS-003 | Owners see the history of any of the business's appointments, and staff members that of their own (`AUTH-005`); for anyone else the appointment isn't found. History can't be changed or deleted through the API. | 2B | Implemented |
+
 ## 7. Concurrency guarantees
 
 These are the promises the system makes when requests happen at the same time. Each one has a concurrency test.
@@ -373,7 +384,7 @@ These are the promises the system makes when requests happen at the same time. E
 | CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
 | CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
 | CON-007 | Simultaneous requests for codes cannot together exceed the send limits (`GST-010`). | App locks on the email address and on the IP address, held while the codes are counted and the new one saved | 1E | Implemented |
-| CON-008 | Simultaneous email senders, such as several API instances, never take the same email (`NTF-003`). | A sender takes due emails in one statement that skips rows another sender is taking (`READPAST`) and leases them for 2 minutes; the request that saves an email holds the first lease | 2A | Implemented |
+| CON-008 | Simultaneous outbox senders, such as several API instances, never take the same email or event (`NTF-003`, `HIS-002`). | A sender takes due messages in one statement that skips rows another sender is taking (`READPAST`) and leases them for 2 minutes; the request that saves a message holds the first lease | 2A | Implemented |
 
 ---
 
@@ -450,6 +461,7 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Email retry delay | 10 seconds after the first failed send, doubling with each failure, at most 15 minutes | 2A | NTF-003 |
 | Email retry limit | A code email until its code expires; a confirmation email until the appointment starts, and at most 24 hours | 2A | NTF-003 |
 | Sent and given-up emails kept | 7 days, without their content | 2A | NTF-003 |
+| Event retry limit | 7 days, with the email retry delays | 2B | HIS-002 |
 | Currency | PHP | 1B | SVC-001 |
 
 ---
@@ -470,7 +482,10 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 - Removing a staff member's account link, or a membership, through the API.
 - Emails to customers for owners' bookings (`NTF-004`).
 - Sending each email exactly once: rarely, an email is sent twice (`NTF-003`).
-- Changing the outbox's encryption key while emails wait: those emails can't be read, and are given up.
+- Changing the outbox's encryption key while emails or events wait: they can't be read, and are given up.
+- History before milestone 2B: appointments booked earlier have no entries for their earlier changes (`HIS-001`).
+- Pending bookings that expire aren't recorded in their history: expiry isn't a change anyone makes. Phase 2's cleanup
+  of expired bookings may record it.
 - Revoking or renewing a manage link (`GST-012`). It works as long as the booking exists.
 - Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
   request seems to come from the proxy.
@@ -506,6 +521,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-08 | Milestone 2B implemented: new F-027 (an appointment's history) and rules HIS-001 to HIS-003, built on domain events through the outbox; § 3.2 permission to view an appointment's history; § 9 event retry limit; § 10 limitations for earlier history and expired bookings. Refined: CON-008 (covers events). |
 | 2026-10-08 | Milestone 2A implemented, starting Phase 2: NTF-003 (emails through an outbox, retried until sent or no longer useful) and new CON-008 (senders never take the same email); § 9 email retry delay, retry limit, and how long sent emails are kept; § 10 limitations for duplicate emails and changing the outbox key. Refined: NTF-005 (failed sends are retried). |
 | 2026-10-07 | Milestone 1E implemented, completing Phase 1: F-041 (customers book for themselves), F-042 and F-043 for customers and guests, F-044, F-050, and new F-049 (customer accounts) and F-052 (confirmation email); rules GST-001 to GST-010, STS-005, AUTH-010, NTF-001, CON-002, and new AUTH-012, AUTH-013, GST-012, NTF-004, NTF-005, and CON-007. Q-04 resolved: a manage link with a random secret, stored as a hash. The § 9 values for codes and pending bookings confirmed as proposed. Error codes `Guest.CodeInvalid`, `Guest.CodeExpired`, `Guest.TooManyAttempts`, and `Guest.BookingExpired` renamed to `Verification.CodeInvalid`, `Verification.CodeExpired`, `Verification.TooManyAttempts`, and `Booking.PendingExpired`, since customers with accounts use them too; added `Auth.WrongTenant`, `Customer.AlreadyRegistered`, `Customer.EmailNotVerified`, and `Customer.EmailAlreadyVerified`. Refined: GST-003, GST-006, GST-008, GST-010, CON-003. |
 | 2026-10-07 | Milestone 1D implemented, for owners and staff: F-024, F-031, F-032, F-042 and F-043 (owners), and new F-048 (book for a customer); rules BKG-001 to BKG-013, STS-001 to STS-004, SVC-003, SVC-008, SCH-005, AVL-007, CON-001, CON-003, and CON-004; error codes `Service.HasUpcomingAppointments` and `Staff.HasUpcomingAppointments`. Q-03, Q-05, Q-06, and Q-09 resolved as proposed. Q-10, Q-12, and Q-13 resolved as proposed and moved with customer self-booking to 1E, since they need the email code mechanism: F-041, STS-005, and AUTH-010 are now 1E. Refined: BKG-009 (order of checks), CON-001 (lock every local date an appointment touches). |

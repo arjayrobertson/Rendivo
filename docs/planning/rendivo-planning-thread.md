@@ -27,6 +27,7 @@
 | 2026-10-07 | Milestone 1D built for owners and staff: booking, rescheduling, cancelling, status changes, and the concurrency guarantees. Decision #8 finalized; added decisions #51–#57; customer self-booking moved to 1E. |
 | 2026-10-07 | Milestone 1E built: customer accounts, guest and customer self-booking with email codes, manage links, code send limits, and branded emails. Phase 1 is complete. Added decisions #58–#66. |
 | 2026-10-08 | Phase 2 split into milestones 2A–2E. Milestone 2A built: emails go through an outbox and are retried. Added decisions #67–#73. |
+| 2026-10-08 | Milestone 2B built: domain events through the outbox, and appointment history as their first consumer. Added decisions #74–#78. |
 
 ---
 
@@ -125,6 +126,11 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 71 | Outbox retries | 10 seconds after the first failure, doubling, at most 15 minutes. A code email is given up when its code expires; a confirmation email when the appointment starts, or after 24 hours. Unreadable messages are given up at once. Processed messages are deleted after 7 days. | Decided 2026-10-08 |
 | 72 | Outbox scope | `OutboxMessage` lives in Infrastructure and isn't tenant-owned, like `User`: the background sender works for every business, and a notification carries its business's details. Application queues notifications through `INotificationOutbox`, which replaces `INotificationSender`. | Decided 2026-10-08 |
 | 73 | Unsent emails in development | With `Email:LogBodies`, each failed send logs the email's text, so the code or link is at hand without Mailpit; the outbox still retries it. | Decided 2026-10-08 |
+| 74 | Domain events | Entities raise events (`Entity.Raise`); `Appointment` raises one per change: booked, confirmed, rescheduled, cancelled, completed, no-show. Saving moves the events of every tracked entity into the outbox in the same transaction, with the user and role from the request, and clears them only once the save succeeds. The context does this itself rather than through an EF Core interceptor, which would need a scoped instance in the context's options. | Decided 2026-10-08 |
+| 75 | Handling events | `IDomainEventHandler<TEvent>` in Application. The outbox sender hands an event to its handlers in a scope of its own, acting in the event's tenant (`ITenantSelector`), so a handler saves through the normal repositories and tenant checks. Delivery is at least once, so handlers must tolerate seeing an event again; a handler that throws fails the message, which is retried for every handler. | Decided 2026-10-08 |
+| 76 | Appointment history | The first consumer of events (F-027): `AppointmentHistory` rows keyed by the event's ID, so a second delivery is skipped, or refused by the key if it races. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)`, the order they're read. Owners see any appointment's history and staff their own, through `GET /appointments/{id}/history`. Chosen over writing history in the request's transaction: simpler, but it would leave the outbox's event path without a consumer until reminders. | Decided 2026-10-08 |
+| 77 | Event retries | The email retry delays (#71); an event is given up after 7 days. | Decided 2026-10-08 |
+| 78 | Who made a change | The signed-in user's ID and role when the change is saved; neither for guests acting with a code or manage link. Pending bookings that expire aren't recorded, since no one makes that change; the 2C cleanup may record expiry. | Decided 2026-10-08 |
 
 ---
 
@@ -246,6 +252,13 @@ Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status 
 - Encrypted payloads, removed once sent (#70); retries with a doubling delay until the email is no longer useful (#71).
 - Tests: a failed email is sent once the mail server is back; 30 emails, four senders at once, each sent once.
 
+#### 2B — Domain events and appointment history — built 2026-10-08
+- Domain events raised by `Appointment`, saved to the outbox with the change and who made it (#74), and handled in the
+  event's tenant (#75).
+- Appointment history as the first consumer, recorded once per event (HIS-001–HIS-003, #76).
+- Tests: every kind of change and who made it, a change refused for an outdated version isn't recorded, an event
+  delivered seven times is recorded once, and an event its request didn't send is recorded in the background.
+
 #### Phase 2 scope
 - Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
 - Reminder emails from events.
@@ -350,6 +363,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | Customer | Tenant | UserId (nullable; points at the user's membership), Name, Email (normalized, unique per tenant), Phone, EmailVerifiedAtUtc, CreatedAtUtc |
 | VerificationCode | Tenant (the business that sent it) | Email, AppointmentId or UserId (exactly one), CodeHash (salted SHA-256), RequestedFromIp, CreatedAtUtc, ExpiresAtUtc, FailedAttempts, ConsumedAtUtc, RowVersion. Indexes on email, IP address, and account don't start with `TenantId`: the send limits count across businesses. |
 | Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
+| AppointmentHistoryEntry (2B) | Tenant | Id (the event's), AppointmentId, Kind, Status, StaffMemberId, StartUtc, PreviousStaffMemberId, PreviousStartUtc, IsLate, ByUserId, ByRole, OccurredAtUtc. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)` |
 | OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc. Filtered index on `NextAttemptAtUtc` for pending messages. |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
@@ -358,7 +372,8 @@ Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
 Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
 WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
-verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`. IDs are version 7 GUIDs
+verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`; AppointmentHistoryEntry (2B), in
+`AppointmentHistory`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -422,7 +437,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
    Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
-   2026-10-08; next is 2B, domain events with the audit trail and status history (#67).
+   2026-10-08, and 2B (domain events and appointment history) the same day; next is 2C, reminder emails (NTF-002) and
+   the cleanup of expired `Pending` bookings (#67).
 
 ---
 

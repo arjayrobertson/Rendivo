@@ -19,7 +19,7 @@ public sealed record RescheduleAppointmentRequest(DateTime? StartUtc, Guid? Staf
 /// <param name="Version">The appointment's <c>version</c>; the change fails if someone changed it since.</param>
 public sealed record AppointmentChangeRequest(string? Version);
 
-/// <summary>Appointments, for owners and staff (F-024, F-031, F-032, F-041–F-043).</summary>
+/// <summary>Appointments, for owners and staff (F-024, F-027, F-031, F-032, F-041–F-043).</summary>
 internal static class AppointmentEndpoints
 {
     public static IEndpointRouteBuilder MapAppointmentEndpoints(this IEndpointRouteBuilder app)
@@ -76,6 +76,16 @@ internal static class AppointmentEndpoints
             .WithName("GetAppointment")
             .WithSummary("Get an appointment")
             .Produces<AppointmentResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesAuthProblems();
+
+        staff.MapGet("/{appointmentId:guid}/history", GetHistory)
+            .WithName("GetAppointmentHistory")
+            .WithSummary("Get an appointment's history")
+            .WithDescription(
+                "Every change since it was booked, oldest first: what changed, when, who made it, and the status, staff "
+                + "member, and start afterwards. Owners, or the appointment's staff member.")
+            .Produces<IReadOnlyList<AppointmentHistoryEntryResponse>>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesAuthProblems();
 
@@ -146,4 +156,7 @@ internal static class AppointmentEndpoints
 
     private static async Task<IResult> Get(Guid appointmentId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Query(new GetAppointmentQuery(appointmentId), cancellationToken)).ToHttpResult(TypedResults.Ok);
+
+    private static async Task<IResult> GetHistory(Guid appointmentId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new GetAppointmentHistoryQuery(appointmentId), cancellationToken)).ToHttpResult(TypedResults.Ok);
 }

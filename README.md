@@ -34,6 +34,9 @@ dental offices, and salons.
 - **Manage links**: the confirmation email links to the booking, so guests can cancel or reschedule without an account.
 - **Code limits**: codes are hashed, used once, expire in 10 minutes, and stop after 5 wrong tries; at most 3 are sent
   to an email address and 10 requested from an IP address every 15 minutes.
+- **Appointment history**: every change to an appointment, with when and who made it, for owners and the appointment's
+  staff member. It's built from domain events delivered through the outbox, and recorded once even if an event
+  arrives twice.
 - **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
   the background when the mail server fails, until they're sent or no longer useful. Waiting emails are encrypted.
 
