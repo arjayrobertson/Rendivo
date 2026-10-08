@@ -5,9 +5,10 @@ namespace Rendivo.Api.Tenancy;
 
 /// <summary>
 /// The tenant of the current request (decision #15): on public routes the tenant the slug names, set by
-/// <see cref="TenantRouteFilter"/>; otherwise the tenant the signed-in user's token names.
+/// <see cref="TenantRouteFilter"/>; otherwise the tenant the signed-in user's token names. Work for another tenant,
+/// such as handling a domain event, chooses it in a scope of its own (<see cref="ITenantSelector"/>).
 /// </summary>
-internal sealed class HttpTenantContext(IHttpContextAccessor httpContextAccessor) : ITenantContext
+internal sealed class HttpTenantContext(IHttpContextAccessor httpContextAccessor) : ITenantContext, ITenantSelector
 {
     private Guid? _routeTenantId;
 
@@ -19,6 +20,8 @@ internal sealed class HttpTenantContext(IHttpContextAccessor httpContextAccessor
             : null;
 
     public void UseRouteTenant(Guid tenantId) => _routeTenantId = tenantId;
+
+    void ITenantSelector.Use(Guid tenantId) => UseRouteTenant(tenantId);
 }
 
 internal static class TenancySetup
@@ -28,6 +31,7 @@ internal static class TenancySetup
         services.AddHttpContextAccessor();
         services.AddScoped<HttpTenantContext>();
         services.AddScoped<ITenantContext>(provider => provider.GetRequiredService<HttpTenantContext>());
+        services.AddScoped<ITenantSelector>(provider => provider.GetRequiredService<HttpTenantContext>());
 
         return services;
     }

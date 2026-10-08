@@ -98,6 +98,21 @@ internal sealed class AppointmentRepository(RendivoDbContext db) : IAppointmentR
             || (appointment.Status == AppointmentStatus.Pending && appointment.PendingExpiresAtUtc > nowUtc));
 }
 
+internal sealed class AppointmentHistoryRepository(RendivoDbContext db) : IAppointmentHistoryRepository
+{
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) =>
+        db.AppointmentHistory.AnyAsync(entry => entry.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<AppointmentHistoryEntry>> ListAsync(Guid appointmentId, CancellationToken cancellationToken) =>
+        await db.AppointmentHistory
+            .Where(entry => entry.AppointmentId == appointmentId)
+            .OrderBy(entry => entry.OccurredAtUtc)
+            .ThenBy(entry => entry.Id)
+            .ToListAsync(cancellationToken);
+
+    public void Add(AppointmentHistoryEntry entry) => db.AppointmentHistory.Add(entry);
+}
+
 internal sealed class VerificationCodeRepository(RendivoDbContext db) : IVerificationCodeRepository
 {
     public Task<VerificationCode?> GetLatestForAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken) =>

@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Rendivo.Api.IntegrationTests.Infrastructure;
+using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Notifications;
 using Rendivo.Application.Booking;
 using Rendivo.Domain.Booking;
@@ -161,7 +162,7 @@ public class OutboxTests(SqlServerFixture sqlServer)
         await db.SaveChangesAsync(CancellationToken);
         if (sendNow)
         {
-            await outbox.SendSavedAsync(CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IOutbox>().SendSavedAsync(CancellationToken);
         }
 
         return id;

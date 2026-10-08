@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
+using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Notifications;
+using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Staff;
@@ -35,6 +37,11 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString(ConnectionStringName)
             ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 
+        // Registered before AddDbContext, which keeps it: the context moves domain events into the outbox (HIS-002).
+        services.AddScoped(provider => new RendivoDbContext(
+            provider.GetRequiredService<DbContextOptions<RendivoDbContext>>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetRequiredService<DomainEventOutbox>()));
         services.AddDbContext<RendivoDbContext>(options => options.UseSqlServer(connectionString));
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<RendivoDbContext>());
         services.AddScoped<ITenantRepository, TenantRepository>();
@@ -47,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<IVerificationCodeRepository, VerificationCodeRepository>();
+        services.AddScoped<IAppointmentHistoryRepository, AppointmentHistoryRepository>();
         services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
 
         var email = configuration.GetSection(EmailOptions.SectionName);
@@ -71,8 +79,12 @@ public static class DependencyInjection
             .Validate(outbox => outbox.RetryDelay > TimeSpan.Zero, "Outbox:RetryDelay must be positive.")
             .ValidateOnStart();
         services.AddSingleton<OutboxPayloadProtector>();
+        services.AddSingleton<DomainEventDispatcher>();
+        services.AddScoped<OutboxWriter>();
         services.AddScoped<OutboxSender>();
+        services.AddScoped<IOutbox, OutboxDelivery>();
         services.AddScoped<INotificationOutbox, NotificationOutbox>();
+        services.AddScoped<DomainEventOutbox>();
         services.AddHostedService<OutboxProcessor>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();

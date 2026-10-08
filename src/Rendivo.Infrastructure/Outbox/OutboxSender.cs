@@ -10,13 +10,15 @@ using Rendivo.Infrastructure.Notifications;
 namespace Rendivo.Infrastructure.Outbox;
 
 /// <summary>
-/// Sends outbox messages and records how it went (NTF-003). A failed send is retried after a delay that doubles each
-/// time, until the message expires; then it's abandoned. Payloads are removed once a message is sent or abandoned.
+/// Sends outbox messages, emails or domain events for their handlers, and records how it went (NTF-003). A failed
+/// send is retried after a delay that doubles each time, until the message expires; then it's abandoned. Payloads are
+/// removed once a message is sent or abandoned.
 /// </summary>
 internal sealed partial class OutboxSender(
     RendivoDbContext db,
     OutboxPayloadProtector protector,
     EmailNotificationSender emails,
+    DomainEventDispatcher domainEvents,
     IOptions<OutboxOptions> options,
     TimeProvider timeProvider,
     ILogger<OutboxSender> logger)
@@ -146,6 +148,11 @@ internal sealed partial class OutboxSender(
         }
 
         var json = protector.Unprotect(message.Id, message.Payload);
+        if (DomainEventDispatcher.Handles(message.Type))
+        {
+            return domainEvents.DispatchAsync(message.Type, json, cancellationToken);
+        }
+
         return message.Type switch
         {
             NotificationOutbox.VerificationCodeType => emails.SendVerificationCodeAsync(Read<VerificationCodeNotification>(json), cancellationToken),

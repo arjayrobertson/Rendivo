@@ -27,18 +27,12 @@ public sealed record BookingConfirmedNotification(
 /// <summary>
 /// Tells customers about their bookings through the outbox (NTF-003). A notification added here is saved by the unit
 /// of work's next save, in the same transaction as the change it reports, so it exists exactly when the change does.
-/// Once the command finishes, what it saved is sent; a failed send is retried in the background, and never fails or
-/// undoes the request (NTF-005).
+/// Once the command finishes, what it saved is sent (<see cref="Messaging.IOutbox"/>); a failed send is retried in
+/// the background, and never fails or undoes the request (NTF-005).
 /// </summary>
 public interface INotificationOutbox
 {
     void Add(VerificationCodeNotification notification);
 
     void Add(BookingConfirmedNotification notification);
-
-    /// <summary>
-    /// Sends the notifications added in this scope that were saved, without waiting for the background sender. The
-    /// dispatcher calls it after each command.
-    /// </summary>
-    Task SendSavedAsync(CancellationToken cancellationToken);
 }

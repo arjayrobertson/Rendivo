@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
-using Rendivo.Application.Abstractions.Notifications;
 using Rendivo.Application.Abstractions.Validation;
 using Rendivo.Domain.Common;
 
@@ -84,9 +83,9 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
             var handler = services.GetRequiredService<ICommandHandler<TCommand, TResponse>>();
             var result = await handler.Handle(command, cancellationToken);
 
-            // What the command saved for customers goes out now, even if the client has gone; a send that fails is
-            // retried in the background (NTF-003).
-            if (services.GetService<INotificationOutbox>() is { } outbox)
+            // What the command saved to the outbox goes out now, even if the client has gone; what fails is retried in
+            // the background (NTF-003).
+            if (services.GetService<IOutbox>() is { } outbox)
             {
                 await outbox.SendSavedAsync(CancellationToken.None);
             }

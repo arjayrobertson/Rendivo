@@ -10,6 +10,15 @@ public interface ITenantContext
     Guid? TenantId { get; }
 }
 
+/// <summary>
+/// Chooses the tenant for work outside a request's own tenant, such as handling a domain event from the outbox in the
+/// event's tenant. Requests get theirs from the token or the slug.
+/// </summary>
+public interface ITenantSelector
+{
+    void Use(Guid tenantId);
+}
+
 public static class TenantContextExtensions
 {
     /// <summary>The current tenant, for code that only runs on routes that require one.</summary>
