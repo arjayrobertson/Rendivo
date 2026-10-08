@@ -35,6 +35,22 @@ public sealed partial class CapturedEmails : IEmailTransport
     /// <summary>Sending to <paramref name="address"/> fails from now on, like an unreachable mail server.</summary>
     public void FailFor(string address) => _failing[address] = true;
 
+    /// <summary>Sending to <paramref name="address"/> works again.</summary>
+    public void RecoverFor(string address) => _failing.TryRemove(address, out _);
+
+    /// <summary>Waits for the background sender to send an email to <paramref name="address"/> (NTF-003).</summary>
+    public async Task<OutgoingEmail> WaitForAsync(string address)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (To(address).Count == 0)
+        {
+            DateTime.UtcNow.ShouldBeLessThan(deadline, $"No email was sent to {address}.");
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        return LastTo(address);
+    }
+
     public Task SendAsync(OutgoingEmail email, CancellationToken cancellationToken)
     {
         if (_failing.ContainsKey(email.To))

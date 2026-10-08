@@ -42,7 +42,7 @@ internal sealed class VerifyAppointmentCommandHandler(
     IVerificationCodeRepository codes,
     IBookingLocks locks,
     BookingTargets targets,
-    INotificationSender notifications,
+    INotificationOutbox notifications,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider) : ICommandHandler<VerifyAppointmentCommand, VerifiedAppointmentResponse>
 {
@@ -95,6 +95,11 @@ internal sealed class VerifyAppointmentCommandHandler(
 
                         (manageToken, var manageTokenHash) = SecretTokens.Create();
                         appointment.SetManageTokenHash(manageTokenHash);
+                        if (await targets.OfAsync(appointment, transactionToken) is { } target)
+                        {
+                            notifications.Add(new BookingConfirmedNotification(
+                                customer.Email.Value, customer.Name, target.Business, target.Details(appointment), manageToken));
+                        }
                     }
 
                     await unitOfWork.SaveChangesAsync(transactionToken);
@@ -114,13 +119,6 @@ internal sealed class VerifyAppointmentCommandHandler(
         }
 
         var verifiedCustomer = (await customers.GetByIdAsync(appointment.CustomerId, cancellationToken))!;
-        if (await targets.OfAsync(appointment, cancellationToken) is { } target)
-        {
-            await notifications.SendBookingConfirmedAsync(
-                new BookingConfirmedNotification(verifiedCustomer.Email.Value, verifiedCustomer.Name, target.Business, target.Details(appointment), manageToken!),
-                CancellationToken.None);
-        }
-
         return new VerifiedAppointmentResponse(AppointmentResponse.From(appointment, verifiedCustomer), manageToken!);
     }
 }
@@ -130,7 +128,7 @@ internal sealed class ResendAppointmentCodeCommandHandler(
     ICustomerRepository customers,
     BookingTargets targets,
     VerificationCodeIssuer codes,
-    INotificationSender notifications,
+    INotificationOutbox notifications,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider) : ICommandHandler<ResendAppointmentCodeCommand, VerificationCodeSentResponse>
 {
@@ -165,21 +163,19 @@ internal sealed class ResendAppointmentCodeCommandHandler(
                     transactionToken);
                 if (code.IsSuccess)
                 {
+                    notifications.Add(new VerificationCodeNotification(
+                        customer.Email.Value, customer.Name, target.Business, code.Value.PlainCode, code.Value.Code.ExpiresAtUtc, target.Details(appointment)));
                     await unitOfWork.SaveChangesAsync(transactionToken);
                 }
 
                 return code;
             },
             cancellationToken);
+
         if (issued.IsFailure)
         {
             return issued.Error;
         }
-
-        await notifications.SendVerificationCodeAsync(
-            new VerificationCodeNotification(
-                customer.Email.Value, customer.Name, target.Business, issued.Value.PlainCode, issued.Value.Code.ExpiresAtUtc, target.Details(appointment)),
-            CancellationToken.None);
 
         return new VerificationCodeSentResponse(issued.Value.Code.ExpiresAtUtc);
     }

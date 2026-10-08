@@ -26,6 +26,7 @@
 | 2026-10-07 | Milestone 1C built: availability, with daylight saving handled, and public lists of services and staff. Added decisions #45–#50. |
 | 2026-10-07 | Milestone 1D built for owners and staff: booking, rescheduling, cancelling, status changes, and the concurrency guarantees. Decision #8 finalized; added decisions #51–#57; customer self-booking moved to 1E. |
 | 2026-10-07 | Milestone 1E built: customer accounts, guest and customer self-booking with email codes, manage links, code send limits, and branded emails. Phase 1 is complete. Added decisions #58–#66. |
+| 2026-10-08 | Phase 2 split into milestones 2A–2E. Milestone 2A built: emails go through an outbox and are retried. Added decisions #67–#73. |
 
 ---
 
@@ -117,6 +118,13 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 64 | Customer routes | Customers act under `/t/{slug}/my/…` with a token for that business (AUTH-010, checked by the tenant route filter for every signed-in endpoint under `/t/{slug}`); guests act under `/t/{slug}/appointments/…` with the manage link's `token` query parameter. Request logs record the path without the query string. | Decided 2026-10-07 |
 | 65 | Email delivery | MailKit over SMTP (Mailpit locally); without `Email:SmtpHost`, emails are logged instead. The HTML uses inline styles and the brand kit's PNG logo as an inline attachment, with a plain-text copy. Emails go out after the change is saved, and a failure is logged without failing the request (NTF-005) until the Phase 2 outbox. The logo is copied into `src/` because the Docker build context leaves out `assets/`. | Decided 2026-10-07 |
 | 66 | Guest limit details | The limit counts the active appointments of the business's customer with the guest's email on the local date, including ones an owner booked, and is checked after the booking rules. It applies to guest bookings and to guests' own reschedules, not to owners or signed-in customers. | Decided 2026-10-07 |
+| 67 | Phase 2 milestones | 2A: the outbox, carrying the emails that exist today (NTF-003). 2B: domain events (`AppointmentBooked`, `AppointmentCancelled`, and the other status changes) through the outbox, with the audit trail and status history as their first consumer. 2C: reminder emails (NTF-002) and the cleanup of expired `Pending` bookings. 2D: linking guest bookings to a new account (GST-011) and no-show tracking. 2E: OpenTelemetry. Domain events wait for 2B so they arrive with something that uses them. | Decided 2026-10-08 |
+| 68 | Outbox delivery | A notification is saved as an `OutboxMessage` in the transaction of the change it reports. When the command finishes, the dispatcher sends the messages it saved, so emails still go out before the response; a background service on every instance sends the rest: failed sends, and messages whose request stopped. Chosen over sending only from the background, which delays every email by the polling interval and makes tests wait for it. Delivery is at least once. | Decided 2026-10-08 |
+| 69 | Claiming outbox messages | One `UPDATE` with `ROWLOCK, UPDLOCK, READPAST` takes up to 20 due messages and leases them for 2 minutes; a message is created already leased to its request. Senders on any number of instances never take the same message (CON-008), with no extra lock or coordinator. | Decided 2026-10-08 |
+| 70 | Outbox payloads | Payloads hold codes and manage-link secrets, so they're encrypted with AES-256-GCM under `Outbox:PayloadKey` from configuration, with the message ID as associated data, and removed once the message is sent or given up. Chosen over plaintext, since manage links don't expire, and over ASP.NET Core Data Protection, whose keys would need storage shared by every container: in the database they'd sit beside the data they protect. | Decided 2026-10-08 |
+| 71 | Outbox retries | 10 seconds after the first failure, doubling, at most 15 minutes. A code email is given up when its code expires; a confirmation email when the appointment starts, or after 24 hours. Unreadable messages are given up at once. Processed messages are deleted after 7 days. | Decided 2026-10-08 |
+| 72 | Outbox scope | `OutboxMessage` lives in Infrastructure and isn't tenant-owned, like `User`: the background sender works for every business, and a notification carries its business's details. Application queues notifications through `INotificationOutbox`, which replaces `INotificationSender`. | Decided 2026-10-08 |
+| 73 | Unsent emails in development | With `Email:LogBodies`, each failed send logs the email's text, so the code or link is at hand without Mailpit; the outbox still retries it. | Decided 2026-10-08 |
 
 ---
 
@@ -227,6 +235,18 @@ Estimates assume 1–2 hours per day (about 10 hours per week).
 > **Stop here and publish.** A finished Phase 1 is worth more than a half-built Phase 3. If the budget allows, deploy now (for example Azure Container Apps with the Azure SQL free tier) for a live link.
 
 ### Phase 2 — Reliability and events (3–4 weeks)
+
+Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status history; 2C reminders and cleanup;
+2D account linking and no-show tracking; 2E OpenTelemetry.
+
+#### 2A — Reliable email through an outbox — built 2026-10-08
+- `OutboxMessage`, saved with the change it reports and sent once it's committed, by the request and then by a
+  background service on every instance (NTF-003, #68).
+- Claims with `READPAST` and a lease, so instances never take the same message (CON-008, #69).
+- Encrypted payloads, removed once sent (#70); retries with a doubling delay until the email is no longer useful (#71).
+- Tests: a failed email is sent once the mail server is back; 30 emails, four senders at once, each sent once.
+
+#### Phase 2 scope
 - Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
 - Reminder emails from events.
 - Cleanup job for expired `Pending` bookings (tidying only; queries already ignore them).
@@ -330,6 +350,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | Customer | Tenant | UserId (nullable; points at the user's membership), Name, Email (normalized, unique per tenant), Phone, EmailVerifiedAtUtc, CreatedAtUtc |
 | VerificationCode | Tenant (the business that sent it) | Email, AppointmentId or UserId (exactly one), CodeHash (salted SHA-256), RequestedFromIp, CreatedAtUtc, ExpiresAtUtc, FailedAttempts, ConsumedAtUtc, RowVersion. Indexes on email, IP address, and account don't start with `TenantId`: the send limits count across businesses. |
 | Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
+| OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc. Filtered index on `NextAttemptAtUtc` for pending messages. |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
@@ -337,7 +358,7 @@ Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
 Built so far: Tenant, User, and TenantMembership (1A), in migration `InitialCreate`; Service, StaffMember, StaffService,
 WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `ServicesAndStaff`; the slot interval (1C), in
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
-verification (1E), in `CustomerBooking`. IDs are version 7 GUIDs
+verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -400,8 +421,8 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 5. Milestones 1A → 1E, updating `docs/specification.md` with each one. Built 2026-10-07: Phase 1 is complete.
    Before tagging `v0.1`, check the Docker Compose run end to end (Mailpit shows the emails) and that CI passes.
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
-7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Phase 2 starts with the outbox (NTF-003), which
-   also covers emails that fail today (NTF-005).
+7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
+   2026-10-08; next is 2B, domain events with the audit trail and status history (#67).
 
 ---
 

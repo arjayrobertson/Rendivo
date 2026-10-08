@@ -34,7 +34,7 @@ internal sealed class SendEmailVerificationCodeCommandHandler(
     ITenantRepository tenants,
     SelfServiceAccess access,
     VerificationCodeIssuer codes,
-    INotificationSender notifications,
+    INotificationOutbox notifications,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider) : ICommandHandler<SendEmailVerificationCodeCommand, VerificationCodeSentResponse>
 {
@@ -64,26 +64,24 @@ internal sealed class SendEmailVerificationCodeCommandHandler(
                     transactionToken);
                 if (code.IsSuccess)
                 {
+                    notifications.Add(new VerificationCodeNotification(
+                        account.Email.Value,
+                        customer.Name,
+                        new BusinessDetails(tenant.Name, tenant.Slug.Value, tenant.TimeZoneId),
+                        code.Value.PlainCode,
+                        code.Value.Code.ExpiresAtUtc,
+                        Booking: null));
                     await unitOfWork.SaveChangesAsync(transactionToken);
                 }
 
                 return code;
             },
             cancellationToken);
+
         if (issued.IsFailure)
         {
             return issued.Error;
         }
-
-        await notifications.SendVerificationCodeAsync(
-            new VerificationCodeNotification(
-                account.Email.Value,
-                customer.Name,
-                new BusinessDetails(tenant.Name, tenant.Slug.Value, tenant.TimeZoneId),
-                issued.Value.PlainCode,
-                issued.Value.Code.ExpiresAtUtc,
-                Booking: null),
-            CancellationToken.None);
 
         return new VerificationCodeSentResponse(issued.Value.Code.ExpiresAtUtc);
     }

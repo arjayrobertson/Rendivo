@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-07 · **Implemented through:** Milestone 1E (customer and guest booking): Phase 1 is complete
+**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2A (reliable email through an outbox): Phase 1 is complete, Phase 2 has begun
 
 ---
 
@@ -215,9 +215,9 @@ validation error rather than a 0.
 | F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
 | F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
-| F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-005` |
+| F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-003`, `NTF-005` |
 | F-051 | Reminder emails | Customer, Guest | 2 | Planned | `NTF-002` |
-| F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-004`, `GST-012` |
+| F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-003`, `NTF-004`, `GST-012` |
 
 ---
 
@@ -354,9 +354,9 @@ validation error rather than a 0.
 |---|---|---|---|
 | NTF-001 | The verification email contains the code, its expiry time in the tenant's local time, the booking details (service, staff member, local date and times, price), and the Rendivo logo. An account's code email has no booking details. | 1E | Implemented |
 | NTF-002 | Reminder emails are sent before confirmed appointments; timing to be defined in Phase 2. | 2 | Planned |
-| NTF-003 | From Phase 2, emails are sent through the outbox: a failed send is retried and never lost. | 2 | Planned |
+| NTF-003 | Emails are saved in the outbox, in the same transaction as the change they report, and sent once it's saved. A failed send is retried, after a delay that doubles each time, until it succeeds or the email is no longer useful (§ 9); then it's given up and logged. While an email waits, its content is stored encrypted; once it's sent or given up, its content is removed. An email is sent at least once: if the API stops between sending it and recording that, it can be sent twice. | 2A | Implemented |
 | NTF-004 | When a guest's or customer's own booking is confirmed, they get a confirmation email with the booking details and its manage link (`GST-012`). Owners' bookings for customers send no email in Phase 1. | 1E | Implemented |
-| NTF-005 | Emails are sent after the change they report is saved. A failed send is logged and doesn't fail or undo the request; the customer can ask for a new code. Until `NTF-003`, a failed send isn't retried. | 1E | Implemented |
+| NTF-005 | Emails are sent after the change they report is saved, before the response. A failed send is logged and retried (`NTF-003`); it doesn't fail or undo the request, and the customer can also ask for a new code. | 1E | Implemented |
 
 ---
 
@@ -373,6 +373,7 @@ These are the promises the system makes when requests happen at the same time. E
 | CON-005 | Of simultaneous registrations for one slug, exactly one succeeds; the others get `Tenant.SlugTaken`. | Unique index on the slug; a registration that loses the race checks the slug again | 1A | Implemented |
 | CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
 | CON-007 | Simultaneous requests for codes cannot together exceed the send limits (`GST-010`). | App locks on the email address and on the IP address, held while the codes are counted and the new one saved | 1E | Implemented |
+| CON-008 | Simultaneous email senders, such as several API instances, never take the same email (`NTF-003`). | A sender takes due emails in one statement that skips rows another sender is taking (`READPAST`) and leases them for 2 minutes; the request that saves an email holds the first lease | 2A | Implemented |
 
 ---
 
@@ -446,6 +447,9 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Code sends per email | 3 per 15 minutes, by any business | 1E | GST-010 |
 | Code sends per IP address | 10 per 15 minutes, at any business | 1E | GST-010 |
 | Manage link secret | 256 random bits, stored as a SHA-256 hash; it doesn't expire | 1E | GST-012 |
+| Email retry delay | 10 seconds after the first failed send, doubling with each failure, at most 15 minutes | 2A | NTF-003 |
+| Email retry limit | A code email until its code expires; a confirmation email until the appointment starts, and at most 24 hours | 2A | NTF-003 |
+| Sent and given-up emails kept | 7 days, without their content | 2A | NTF-003 |
 | Currency | PHP | 1B | SVC-001 |
 
 ---
@@ -464,7 +468,9 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 - Changing a tenant's slug after registration (Phase 1).
 - Deleting services or staff members; they are deactivated instead (`SVC-004`).
 - Removing a staff member's account link, or a membership, through the API.
-- Emails to customers for owners' bookings (`NTF-004`), and retrying failed emails (until `NTF-003` in Phase 2).
+- Emails to customers for owners' bookings (`NTF-004`).
+- Sending each email exactly once: rarely, an email is sent twice (`NTF-003`).
+- Changing the outbox's encryption key while emails wait: those emails can't be read, and are given up.
 - Revoking or renewing a manage link (`GST-012`). It works as long as the booking exists.
 - Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
   request seems to come from the proxy.
@@ -500,6 +506,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-08 | Milestone 2A implemented, starting Phase 2: NTF-003 (emails through an outbox, retried until sent or no longer useful) and new CON-008 (senders never take the same email); § 9 email retry delay, retry limit, and how long sent emails are kept; § 10 limitations for duplicate emails and changing the outbox key. Refined: NTF-005 (failed sends are retried). |
 | 2026-10-07 | Milestone 1E implemented, completing Phase 1: F-041 (customers book for themselves), F-042 and F-043 for customers and guests, F-044, F-050, and new F-049 (customer accounts) and F-052 (confirmation email); rules GST-001 to GST-010, STS-005, AUTH-010, NTF-001, CON-002, and new AUTH-012, AUTH-013, GST-012, NTF-004, NTF-005, and CON-007. Q-04 resolved: a manage link with a random secret, stored as a hash. The § 9 values for codes and pending bookings confirmed as proposed. Error codes `Guest.CodeInvalid`, `Guest.CodeExpired`, `Guest.TooManyAttempts`, and `Guest.BookingExpired` renamed to `Verification.CodeInvalid`, `Verification.CodeExpired`, `Verification.TooManyAttempts`, and `Booking.PendingExpired`, since customers with accounts use them too; added `Auth.WrongTenant`, `Customer.AlreadyRegistered`, `Customer.EmailNotVerified`, and `Customer.EmailAlreadyVerified`. Refined: GST-003, GST-006, GST-008, GST-010, CON-003. |
 | 2026-10-07 | Milestone 1D implemented, for owners and staff: F-024, F-031, F-032, F-042 and F-043 (owners), and new F-048 (book for a customer); rules BKG-001 to BKG-013, STS-001 to STS-004, SVC-003, SVC-008, SCH-005, AVL-007, CON-001, CON-003, and CON-004; error codes `Service.HasUpcomingAppointments` and `Staff.HasUpcomingAppointments`. Q-03, Q-05, Q-06, and Q-09 resolved as proposed. Q-10, Q-12, and Q-13 resolved as proposed and moved with customer self-booking to 1E, since they need the email code mechanism: F-041, STS-005, and AUTH-010 are now 1E. Refined: BKG-009 (order of checks), CON-001 (lock every local date an appointment touches). |
 | 2026-10-07 | Milestone 1C implemented: F-040 and new F-047 (public lists of services and staff); rules AVL-001 to AVL-006, SVC-002, SVC-006, SVC-007, SCH-004, TIME-002, and TIME-003. Q-01 resolved (`SlotInterval` per tenant: 15 minutes by default, 5 to 120) and Q-02 resolved (the buffer may extend past working hours) as proposed. Refined: AVL-001 (which errors), AVL-004 (local time), TIME-003 (ranges ending in skipped time). AVL-007 moved to 1D, since it concerns booking. `Booking.ServiceNotOffered` also applies to availability. |

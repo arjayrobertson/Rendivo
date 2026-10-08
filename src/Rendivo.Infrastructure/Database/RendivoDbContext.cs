@@ -13,6 +13,7 @@ using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
 using Rendivo.Domain.Verification;
+using Rendivo.Infrastructure.Outbox;
 
 namespace Rendivo.Infrastructure.Database;
 
@@ -48,6 +49,8 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
     public DbSet<VerificationCode> VerificationCodes => Set<VerificationCode>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     // The query filter reads this each time a query runs, so it sees the tenant even when the tenant is resolved
     // after this context was created (public routes resolve it from the slug). No tenant matches no rows.
@@ -105,6 +108,7 @@ public sealed class RendivoDbContext(DbContextOptions<RendivoDbContext> options,
         configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
         configurationBuilder.Properties<TenantRole>().HaveConversion<string>().HaveMaxLength(20);
         configurationBuilder.Properties<TenantStatus>().HaveConversion<string>().HaveMaxLength(20);
+        configurationBuilder.Properties<OutboxMessageStatus>().HaveConversion<string>().HaveMaxLength(20);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
