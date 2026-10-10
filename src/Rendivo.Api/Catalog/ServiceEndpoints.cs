@@ -9,7 +9,7 @@ namespace Rendivo.Api.Catalog;
 /// <param name="DurationMinutes">How long the service takes: 1 to 720 minutes.</param>
 /// <param name="BufferMinutes">Time blocked after it before the next appointment: 0 to 240 minutes.</param>
 /// <param name="Price">In PHP, with at most two decimal places.</param>
-public sealed record ServiceRequest(string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price);
+public sealed record ServiceRequest(string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price, decimal? Deposit = null);
 
 /// <summary>The business's services (F-021). Owners only.</summary>
 internal static class ServiceEndpoints
@@ -74,7 +74,7 @@ internal static class ServiceEndpoints
     private static async Task<IResult> Create(ServiceRequest request, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var service = await dispatcher.Send(
-            new CreateServiceCommand(request.Name, request.DurationMinutes, request.BufferMinutes, request.Price),
+            new CreateServiceCommand(request.Name, request.DurationMinutes, request.BufferMinutes, request.Price, request.Deposit),
             cancellationToken);
 
         return service.ToHttpResult(created => TypedResults.Created($"/services/{created.Id}", created));
@@ -86,7 +86,7 @@ internal static class ServiceEndpoints
     private static async Task<IResult> Update(Guid serviceId, ServiceRequest request, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var service = await dispatcher.Send(
-            new UpdateServiceCommand(serviceId, request.Name, request.DurationMinutes, request.BufferMinutes, request.Price),
+            new UpdateServiceCommand(serviceId, request.Name, request.DurationMinutes, request.BufferMinutes, request.Price, request.Deposit),
             cancellationToken);
 
         return service.ToHttpResult(TypedResults.Ok);

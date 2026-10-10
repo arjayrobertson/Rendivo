@@ -11,6 +11,9 @@ public enum ErrorKind
     Gone,
     RuleViolation,
     TooManyRequests,
+
+    /// <summary>A service Rendivo depends on, such as the payment provider, couldn't be reached.</summary>
+    Unavailable,
 }
 
 /// <summary>

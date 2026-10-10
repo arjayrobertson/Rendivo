@@ -29,6 +29,7 @@ internal static class ResultExtensions
         ErrorKind.Gone => StatusCodes.Status410Gone,
         ErrorKind.RuleViolation => StatusCodes.Status422UnprocessableEntity,
         ErrorKind.TooManyRequests => StatusCodes.Status429TooManyRequests,
+        ErrorKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status500InternalServerError,
     };
 

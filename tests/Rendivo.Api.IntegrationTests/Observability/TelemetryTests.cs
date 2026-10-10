@@ -188,8 +188,9 @@ public class TelemetryTests(SqlServerFixture sqlServer)
         var pending = await setup.BookAsGuestOkAsync(traced, At(9, 0), guest);
         var code = sqlServer.Api.Emails.LastCodeTo(guest);
         var verified = await (await setup.VerifyAsync(traced, pending.Id, code)).ReadAsync<VerifiedAppointmentResponse>();
+        var manageToken = verified.ManageToken.ShouldNotBeNull();
         var managePath = $"/t/{setup.Slug}/appointments/{pending.Id}";
-        (await traced.GetAsync(new Uri($"{managePath}?token={Uri.EscapeDataString(verified.ManageToken)}", UriKind.Relative), CancellationToken))
+        (await traced.GetAsync(new Uri($"{managePath}?token={Uri.EscapeDataString(manageToken)}", UriKind.Relative), CancellationToken))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         await traced.RegisterCustomerOkAsync(setup.Slug, customer);
         var wrongPassword = "not the password " + Guid.NewGuid().ToString("N")[..8];
@@ -198,7 +199,7 @@ public class TelemetryTests(SqlServerFixture sqlServer)
 
         var manage = await Telemetry.WaitForRequestSpanAsync(traceId, "GET", managePath);
         await Telemetry.WaitForRequestSpanAsync(traceId, "POST", "/auth/sign-in");
-        manage.GetTagItem("url.query").ShouldNotBeNull().ToString()!.ShouldNotContain(verified.ManageToken);
+        manage.GetTagItem("url.query").ShouldNotBeNull().ToString()!.ShouldNotContain(manageToken);
 
         var spans = Telemetry.Spans(traceId);
         var logs = Telemetry.Logs(traceId);
@@ -212,7 +213,7 @@ public class TelemetryTests(SqlServerFixture sqlServer)
             .ToList();
         string[] secrets =
         [
-            guest, customer, code, verified.ManageToken, Uri.EscapeDataString(verified.ManageToken), wrongPassword,
+            guest, customer, code, manageToken, Uri.EscapeDataString(manageToken), wrongPassword,
             TestApi.Password, "Maria Santos", "Paolo Reyes", "555 0199", "555 0123",
         ];
         foreach (var secret in secrets)

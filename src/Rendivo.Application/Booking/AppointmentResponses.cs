@@ -7,6 +7,9 @@ namespace Rendivo.Application.Booking;
 /// <param name="PriceAtBooking">In PHP, as it was when booked.</param>
 /// <param name="PendingExpiresAtUtc">For a <c>Pending</c> booking, when it stops holding its time unless its email is verified.</param>
 /// <param name="Version">Send it back with a change, so the change fails if someone else changed the appointment first.</param>
+/// <param name="DepositAmount">The deposit it was booked with, in PHP; 0 for none (DEP-001).</param>
+/// <param name="IsAwaitingCode">A <c>Pending</c> booking waiting for the code emailed to its customer.</param>
+/// <param name="IsAwaitingDeposit">A <c>Pending</c> booking waiting for its deposit to be paid (DEP-002).</param>
 public sealed record AppointmentResponse(
     Guid Id,
     Guid ServiceId,
@@ -21,7 +24,10 @@ public sealed record AppointmentResponse(
     DateTime? CancelledAtUtc,
     bool IsLateCancellation,
     bool IsLateReschedule,
-    string Version)
+    string Version,
+    decimal DepositAmount,
+    bool IsAwaitingCode,
+    bool IsAwaitingDeposit)
 {
     internal static AppointmentResponse From(Appointment appointment, Customer customer) => new(
         appointment.Id,
@@ -37,7 +43,10 @@ public sealed record AppointmentResponse(
         appointment.CancelledAtUtc,
         appointment.IsLateCancellation,
         appointment.IsLateReschedule,
-        Convert.ToBase64String(appointment.RowVersion));
+        Convert.ToBase64String(appointment.RowVersion),
+        appointment.DepositAmount,
+        appointment.Status == AppointmentStatus.Pending && appointment.IsAwaitingCode,
+        appointment.Status == AppointmentStatus.Pending && appointment.IsAwaitingDeposit);
 }
 
 public sealed record CustomerResponse(Guid Id, string Name, string Email, string? Phone)

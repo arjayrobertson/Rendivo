@@ -15,7 +15,7 @@ public sealed record ListPublicServicesQuery : IQuery<IReadOnlyList<PublicServic
 public sealed record ListPublicStaffQuery(Guid? ServiceId) : IQuery<IReadOnlyList<PublicStaffMemberResponse>>;
 
 /// <summary>What customers see of a service. The buffer is the business's own concern.</summary>
-public sealed record PublicServiceResponse(Guid Id, string Name, int DurationMinutes, decimal Price);
+public sealed record PublicServiceResponse(Guid Id, string Name, int DurationMinutes, decimal Price, decimal Deposit);
 
 /// <summary>What customers see of a staff member.</summary>
 public sealed record PublicStaffMemberResponse(Guid Id, string DisplayName);
@@ -28,7 +28,7 @@ internal sealed class ListPublicServicesQueryHandler(IServiceRepository services
         var active = await services.ListAsync(includeInactive: false, cancellationToken);
 
         return Result<IReadOnlyList<PublicServiceResponse>>.Success(
-            [.. active.Select(service => new PublicServiceResponse(service.Id, service.Name, (int)service.Duration.TotalMinutes, service.Price))]);
+            [.. active.Select(service => new PublicServiceResponse(service.Id, service.Name, (int)service.Duration.TotalMinutes, service.Price, service.Deposit))]);
     }
 }
 

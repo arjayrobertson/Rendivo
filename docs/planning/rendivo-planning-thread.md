@@ -34,6 +34,7 @@
 | 2026-10-10 | Phase 2 merged (pull requests #7 and #8) and tagged `v0.2`. Phase 3 split into milestones 3A–3E; 3A built: rate limits. Added decisions #95–#96. |
 | 2026-10-10 | Milestone 3B built: availability caching with `HybridCache`. Added decisions #97–#98. |
 | 2026-10-10 | Milestone 3C built: owners' dashboard statistics. Added decision #99. |
+| 2026-10-10 | Milestone 3D built: deposits, with a fake payment provider until a real one is chosen. Added decisions #100–#102. |
 
 ---
 
@@ -158,6 +159,9 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 97 | Availability caching (AVL-008) | `HybridCache`, in memory on each instance, keeps what availability reads from the database (settings, service, staff member, time off, active appointments) per service, staff member, and date; slots are worked out from it on each request, so the lead time, the booking window, and pending bookings that expire never go stale. Errors such as an inactive service are cached too. Entries carry tags for the tenant, the service, and the staff member, and saving a change to any of those records clears them. One minute by default (`Availability:CacheDuration`), which bounds how long another instance shows old slots; booking reads the database, so a stale slot can't be double-booked. Chosen over caching the response, which would go stale as time passes, and over a distributed cache (Redis), one more service to run for a few database reads. | Decided 2026-10-10 |
 | 98 | Clearing the cache on commit | The database context works out from its change tracker which tags a save makes stale, and clears them once the change is committed: straight after a save, or after the transaction it was part of commits (`IUnitOfWork.InTransactionAsync`); a rollback clears nothing. Earlier, a request could cache the old data again before the commit. Chosen over clearing from each command or from domain events: no command can forget it, and owners' changes to hours or services raise no events. HybridCache runs a loader without the caller's execution context, so the loader is run in it, keeping its database commands in the request's trace. | Decided 2026-10-10 |
 | 99 | Dashboard statistics (F-025) | `GET /dashboard` for owners, over local dates (30 days ending today by default, at most 366). Counted from the appointments when asked for, as the no-show counts are (#86): a small business has hundreds of appointments a month, and nothing to keep in step. The period's appointments are read once and counted in memory by a pure function, since grouping by local date needs the tenant's IANA time zone, which SQL Server's `AT TIME ZONE` doesn't know. *Booked* excludes pending, cancelled, and expired bookings, which are counted apart; the no-show rate is out of appointments with an outcome, so future ones don't dilute it. | Decided 2026-10-10 |
+| 100 | A fake payment provider (Q-14) | Deposits are built against `IPaymentProvider` (checkout, signed notifications, refunds) with a fake implementation until a real provider is chosen. Its checkout is a page of the API whose button sends the notification a real provider would, signed with HMAC-SHA256 like Stripe's (`t=…,v1=…`, at most 5 minutes old), so everything after the checkout runs as it will with a real provider. Its reference carries the business, booking, payment, and amount, as a real provider's metadata would. PayMongo stays the proposed real provider. | Decided 2026-10-10 |
+| 101 | Deposit flow (Q-15) | As proposed: a fixed deposit per service, none for owners' bookings. A booking waits for its code and its deposit separately (`IsAwaitingCode`, `IsAwaitingDeposit`) and is confirmed by whichever comes last, keeping one `Pending` status and its expiry. The `Payment` row is saved with the booking; the checkout is started by a separate request, so no call to the provider happens inside the booking's transaction and locks. | Decided 2026-10-10 |
+| 102 | Payment notifications and refunds | The notification names its business, so the handler acts in that tenant, and takes the booking's confirmation lock, also taken by code attempts: a payment reported many times at once is recorded once, and a code and a payment arriving together confirm the booking once (CON-009). State makes it idempotent: a payment already paid is left as it is. Refunds are a domain event (`DepositRefundDue`) through the outbox, so a provider failure is retried (#75); cancellations decide refunds in a handler of `AppointmentCancelled`, so every way of cancelling is covered. | Decided 2026-10-10 |
 
 ---
 
@@ -349,6 +353,14 @@ deployment.
 - Tests: the counting rules, including local dates across UTC midnight; a period with completed, booked, and cancelled
   appointments, another business's not counted; the default period; the limits on a period; and staff refused.
 
+#### 3D — Deposits — built 2026-10-10
+- A deposit per service; guests' and customers' bookings wait for it as well as for their code (F-046, DEP-001, DEP-002, #101).
+- Checkout through `IPaymentProvider`, with a fake provider and its checkout page (DEP-003, DEP-006, #100).
+- Signed notifications, recorded once; refunds through the outbox (DEP-004, DEP-005, CON-009, #102).
+- Tests: the deposit and its limits, code then payment and payment then code, a verified customer, owners' bookings,
+  forged, unsigned, and old notifications, ten notifications at once, refunds on time and none when late, a payment
+  after expiry refunded, and an unpaid deposit made void.
+
 #### Phase 3 scope
 - Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
 - Availability caching with `HybridCache`, invalidated on booking changes.
@@ -446,6 +458,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | AppointmentHistoryEntry (2B) | Tenant | Id (the event's), AppointmentId, Kind, Status, StaffMemberId, StartUtc, PreviousStaffMemberId, PreviousStartUtc, IsLate, ByUserId, ByRole, OccurredAtUtc. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)` |
 | AppointmentReminder (2C) | Tenant | AppointmentId, StartUtc, SentAtUtc. Unique `(TenantId, AppointmentId, StartUtc)` |
 | OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc, TraceParent (2E, the W3C trace context that saved it). Filtered index on `NextAttemptAtUtc` for pending messages. |
+| Payment (3D) | Tenant | AppointmentId (unique per tenant), Amount, Status (Due, Paid, Refunding, Refunded, Void), Provider, ProviderReference, CheckoutUrl, CreatedAtUtc, PaidAtUtc, RefundedAtUtc, RowVersion. Services gained Deposit, and appointments DepositAmount, IsAwaitingCode, and IsAwaitingDeposit. |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
@@ -455,7 +468,7 @@ WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `Service
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
 verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`; AppointmentHistoryEntry (2B), in
 `AppointmentHistory`; AppointmentReminder and the `Expired` status (2C), in `RemindersAndExpiry`; the cross-business customer email index
-(2D), in `CustomerLinking`; the outbox message's trace context (2E), in `OutboxTraceContext`. IDs are version 7 GUIDs
+(2D), in `CustomerLinking`; the outbox message's trace context (2E), in `OutboxTraceContext`; deposits and payments (3D), in `Deposits`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -524,8 +537,9 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 8. ~~Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end, and tag the release.~~ Done
    2026-10-10: pull requests #7 and #8, tag `v0.2`. CI's Compose smoke test now books as a guest and waits for the
    email in Mailpit, and checks the Aspire dashboard is up.
-9. Phase 3 in milestones (#95). 3A (rate limits), 3B (availability caching), and 3C (dashboard statistics) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
-   amounts and refunds) before 3D, and choose the Azure subscription and budget before 3E.
+9. Phase 3 in milestones (#95). 3A (rate limits), 3B (availability caching), 3C (dashboard statistics), and 3D (deposits, with a
+   fake payment provider) built 2026-10-10. Choose the real payment provider (Q-14) before taking real money, and the
+   hosting for 3E.
 
 ---
 

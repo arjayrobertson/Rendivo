@@ -35,9 +35,10 @@ public interface IBookingLocks
     Task LockCodeSendsAsync(EmailAddress email, string? ipAddress, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Attempts at one booking's or account's code happen one at a time, so every wrong attempt counts (GST-008).
+    /// Attempts to confirm one booking or account happen one at a time: codes entered, so every wrong attempt counts
+    /// (GST-008), and deposits paid, so a payment reported twice is recorded once (CON-009).
     /// </summary>
-    /// <param name="subjectId">The appointment or user the code verifies.</param>
+    /// <param name="subjectId">The appointment or user being confirmed.</param>
     /// <exception cref="InvalidOperationException">There is no current transaction.</exception>
-    Task LockCodeAttemptsAsync(Guid subjectId, CancellationToken cancellationToken);
+    Task LockConfirmationAsync(Guid subjectId, CancellationToken cancellationToken);
 }

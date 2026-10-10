@@ -21,6 +21,7 @@ internal sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
         builder.Property(service => service.Duration).HasConversion(Converters.WholeMinutes).HasColumnName("DurationMinutes");
         builder.Property(service => service.Buffer).HasConversion(Converters.WholeMinutes).HasColumnName("BufferMinutes");
         builder.Property(service => service.Price).HasPrecision(10, 2);
+        builder.Property(service => service.Deposit).HasPrecision(10, 2);
 
         builder.HasIndex(service => new { service.TenantId, service.Name });
     }

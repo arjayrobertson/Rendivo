@@ -156,6 +156,11 @@ Customers create an account with **POST /t/{slug}/customers** (`name`, `email`, 
 **POST /t/{slug}/my/appointments**, using the returned token. Until their email is verified, their bookings need the
 emailed code too; **POST /t/{slug}/my/email-verification** and **/confirm** verify it directly.
 
+A service can take a deposit: set `deposit` with **PUT /services/{id}**. Guests' and customers' bookings of it stay
+`Pending` until it's paid. **POST /t/{slug}/appointments/{id}/deposit** returns a `checkoutUrl`: open it in a browser
+and press *Pay the deposit*, or post to it with `/pay` added. It's the fake payment provider, so nothing is charged.
+**GET** on the same address shows whether the deposit is due, paid, or refunded.
+
 To act as a staff member, add one with **POST /staff**, create their invitation with
 **POST /staff/{id}/invitation**, and accept its `code` at **POST /t/{slug}/staff-invitations/accept** with a new
 email and password. The response is the staff member's session.
@@ -275,6 +280,7 @@ through it: the email must reach Mailpit and the Aspire dashboard must be up (`.
 | `Connection string 'Rendivo' is not configured` on startup | Run with the Development environment. `dotnet run --project src/Rendivo.Api` does this through its launch profile. |
 | `Jwt:SigningKey must be at least 32 bytes` on startup | You're running outside Development, which has no signing key. Set `Jwt__SigningKey` to a secret of at least 32 bytes, or run in Development. |
 | `Outbox:PayloadKey must be 32 bytes in base64` on startup | You're running outside Development, which has no outbox key. Set `Outbox__PayloadKey` to 32 random bytes in base64, for example from `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` in PowerShell, or run in Development. |
+| `Payments:WebhookSecret must be at least 32 characters` on startup | You're running outside Development, which has no webhook secret. Set `Payments__WebhookSecret` to a secret of at least 32 characters, or run in Development. |
 | `429` with code `RateLimited` while trying endpoints by hand | You sent more than the rate limits allow from your address (LIM-001, LIM-002): wait the seconds in `Retry-After`. For local testing, raise them, for example `RateLimiting__Accounts__PermitLimit=100`. |
 | Nothing appears in the Aspire dashboard | Start it (`docker compose up -d aspire-dashboard`), then send a request; traces arrive within seconds. Option B sends to it inside Docker; options A and C send to `localhost:4317`. Without a dashboard the API runs normally and its telemetry is dropped. To turn exporting off, set `OTEL_EXPORTER_OTLP_ENDPOINT` to an empty value. |
 | An email didn't arrive in Mailpit | It's retried until sent (NTF-003): start Mailpit and it arrives within seconds to minutes. `Couldn't send outbox message` warnings in the console show each failed attempt. |

@@ -38,24 +38,30 @@ public sealed class Service : Entity, ITenantOwned
     /// <summary>The price in PHP, with at most two decimal places.</summary>
     public decimal Price { get; private set; }
 
+    /// <summary>
+    /// What guests and customers pay when they book, in PHP, from 0 (none) up to the price (DEP-001). Owners' bookings
+    /// take none.
+    /// </summary>
+    public decimal Deposit { get; private set; }
+
     /// <summary>Inactive services can't be booked or shown in availability (SVC-002).</summary>
     public bool IsActive { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
-    public static Service Create(Guid tenantId, string name, TimeSpan duration, TimeSpan buffer, decimal price, DateTime nowUtc)
+    public static Service Create(Guid tenantId, string name, TimeSpan duration, TimeSpan buffer, decimal price, DateTime nowUtc, decimal deposit = 0m)
     {
         var service = new Service(NewId(), tenantId, nowUtc);
-        service.Update(name, duration, buffer, price);
+        service.Update(name, duration, buffer, price, deposit);
 
         return service;
     }
 
     /// <summary>
     /// Changes the service for appointments booked afterwards; existing appointments keep the duration, buffer,
-    /// and price they were booked with (SVC-003).
+    /// price, and deposit they were booked with (SVC-003).
     /// </summary>
-    public void Update(string name, TimeSpan duration, TimeSpan buffer, decimal price)
+    public void Update(string name, TimeSpan duration, TimeSpan buffer, decimal price, decimal deposit = 0m)
     {
         var trimmedName = name.Trim();
         ArgumentException.ThrowIfNullOrEmpty(trimmedName, nameof(name));
@@ -67,10 +73,16 @@ public sealed class Service : Entity, ITenantOwned
             throw new ArgumentOutOfRangeException(nameof(price), price, $"Must be 0 to {MaxPrice} with at most two decimal places.");
         }
 
+        if (deposit < 0 || deposit > price || decimal.Round(deposit, 2) != deposit)
+        {
+            throw new ArgumentOutOfRangeException(nameof(deposit), deposit, "Must be 0 to the price, with at most two decimal places.");
+        }
+
         Name = trimmedName;
         Duration = duration;
         Buffer = buffer;
         Price = price;
+        Deposit = deposit;
     }
 
     /// <summary>Services are never deleted, so past appointments keep theirs (SVC-004).</summary>
