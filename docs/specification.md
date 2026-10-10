@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3A (rate limits): Phases 1 and 2 are complete, Phase 3 is under way
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3B (availability caching): Phases 1 and 2 are complete, Phase 3 is under way
 
 ---
 
@@ -210,7 +210,7 @@ validation error rather than a 0.
 | F-031 | View own appointments | Staff | 1D | Implemented | `AUTH-005` |
 | F-032 | Mark appointments Completed or No-show | Staff, Owner | 1D | Implemented | `STS-001`–`STS-004` |
 | **Customer** | | | | | |
-| F-040 | View available slots | Everyone | 1C | Implemented | `AVL-001`–`AVL-006`, `TIME-002`, `TIME-003` |
+| F-040 | View available slots | Everyone | 1C | Implemented | `AVL-001`–`AVL-008`, `TIME-002`, `TIME-003` |
 | F-041 | Book an appointment for yourself as a signed-in customer | Customer | 1E | Implemented | `BKG-001`–`BKG-009`, `STS-005`, `AUTH-010`, `AUTH-013` |
 | F-048 | Book for a customer, such as a walk-in or a phone booking | Owner | 1D | Implemented | `BKG-001`–`BKG-009` |
 | F-049 | Create a customer account at a business, and verify its email | Customer | 1E | Implemented | `AUTH-012`, `AUTH-013` |
@@ -295,6 +295,7 @@ validation error rather than a 0.
 | AVL-005 | Slots that start sooner than `LeadTime` from now, or later than `BookingWindow` from now, are not offered. | 1C | Implemented |
 | AVL-006 | Slots are returned in UTC together with the tenant's time zone ID. | 1C | Implemented |
 | AVL-007 | Availability is a snapshot. A slot shown as free can still be taken before booking; the booking itself is the final check (`BKG-009`). | 1D | Implemented |
+| AVL-008 | What availability reads (the business's settings, the service, the staff member's hours and time off, and their active appointments around the date) is cached per service, staff member, and date for up to a minute, by default (§ 9.2). Slots are still worked out on each request, so lead time, the booking window, and expiring pending bookings are exact. Booking, confirming, rescheduling, cancelling, or completing an appointment, or changing the settings, the service, or the staff member's services, hours, or time off, clears the affected copies as soon as the change is saved, on the API instance that saved it. Booking always reads the database (`AVL-007`). | 3B | Implemented |
 
 ### 6.6 Booking and changes (BKG)
 
@@ -531,6 +532,7 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 | `OTEL_RESOURCE_ATTRIBUTES` | — | Attributes for all telemetry, such as `service.instance.id=api-1` | OBS-001 |
 | `RateLimiting:Public:PermitLimit`, `RateLimiting:Public:Window` | `120`, `00:01:00` | A positive number; a duration of at least a second | LIM-001 |
 | `RateLimiting:Accounts:PermitLimit`, `RateLimiting:Accounts:Window` | `10`, `00:01:00` | A positive number; a duration of at least a second | LIM-002 |
+| `Availability:CacheDuration` | `00:01:00` | A duration; `00:00:00` turns caching off | AVL-008 |
 
 The `OTEL_` settings are OpenTelemetry's standard environment variables and keep their names; the exporter reads the
 other standard `OTEL_EXPORTER_OTLP_*` variables too.
@@ -569,6 +571,8 @@ other standard `OTEL_EXPORTER_OTLP_*` variables too.
 - Rate limits are counted by each API instance on its own, so several instances allow that many times the limit
   (`LIM-001`, `LIM-002`). Endpoints that need sign-in aren't rate-limited, and many addresses, such as an IPv6 range,
   each get their own limit.
+- Availability is cached by each API instance on its own: after a change saved by one instance, another can show the
+  old slots until its copy expires, a minute by default (`AVL-008`). Booking still refuses a time that's taken.
 - Sampling traces: every request is traced and exported (`OBS-001`). Dashboards and alerts belong to the tool that
   receives the telemetry.
 - Error messages from other systems, such as a mail server's reply, are logged as they come and may name an email
@@ -607,6 +611,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 3B implemented: new AVL-008 (availability is cached for up to a minute and cleared by every change it depends on), added to F-040; § 9.2 `Availability:CacheDuration`; § 10 limitation for several instances. |
 | 2026-10-10 | Milestone 3A implemented, starting Phase 3: new F-061 and LIM-001 to LIM-003 (rate limits per IP address on endpoints that don't need sign-in, tighter for signing in and creating accounts); § 8 `RateLimited` for rate limits; § 9.1 and § 9.2 the limits and their settings; § 10 limitations for several instances and signed-in endpoints, replacing the one for sign-in. Opened Q-14 (payment provider) and Q-15 (deposit amounts and refunds) for 3D. |
 | 2026-10-10 | Milestone 2E implemented, completing Phase 2: new F-060 and OBS-001 to OBS-005 (traces, metrics, and logs through OpenTelemetry, with outbox messages linked to the requests that saved them, no personal data, and `traceId` in error responses); new glossary term *Trace*; § 9.2 `OTEL_` settings; § 8 notes `traceId`; § 10 limitations for sampling and other systems' error messages. |
 | 2026-10-08 | Milestone 2D implemented: F-045 and GST-011 (linking customers to accounts, per business by default or at every business), new F-028 and CUS-001 (owners see customers with their completed appointments and no-shows); error code `Customer.NotFound`; new § 9.2 listing the API's configuration, with `Customers:AccountLinking`; § 3.2 permission to view customers; § 10 limitations for linking and no-shows. |

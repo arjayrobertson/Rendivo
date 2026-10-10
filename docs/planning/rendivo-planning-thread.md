@@ -32,6 +32,7 @@
 | 2026-10-08 | Milestone 2D built: linking customers to accounts, per business or at every business by configuration, and owners' customer list with no-show counts. Added decisions #84–#87. |
 | 2026-10-10 | Milestone 2E built: traces, metrics, and logs through OpenTelemetry. Phase 2 is complete. Added decisions #88–#94. |
 | 2026-10-10 | Phase 2 merged (pull requests #7 and #8) and tagged `v0.2`. Phase 3 split into milestones 3A–3E; 3A built: rate limits. Added decisions #95–#96. |
+| 2026-10-10 | Milestone 3B built: availability caching with `HybridCache`. Added decisions #97–#98. |
 
 ---
 
@@ -153,6 +154,8 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 94 | Testing telemetry | The test host adds exporters that keep spans and copies of log records in memory. Instrumentation listens to every host in the process, so each test sends its requests with its own `traceparent` and reads only its trace. | Decided 2026-10-10 |
 | 95 | Phase 3 milestones | 3A: rate limits on public endpoints, which close a known gap (§ 10) and need no outside service. 3B: availability caching with `HybridCache`. 3C: owners' dashboard statistics (F-025). 3D: deposits (F-046), once Q-14 (provider) and Q-15 (amounts and refunds) are answered. 3E: Azure deployment, once a subscription and budget are chosen. Those needing no outside account come first. | Decided 2026-10-10 |
 | 96 | Rate limits (LIM) | ASP.NET Core's rate limiter, partitioned by client IP address, with sliding windows of six segments, so a burst at a window's edge can't double a limit. Endpoints name a policy (`public` or `accounts`), checked by a test, rather than a global limiter that would also count health probes and signed-in users. Counted in memory by each instance: unlike the code send limits (#61), a few extra requests across instances are harmless, and the database stays out of every public request. 120 a minute for public endpoints allows a booking page's browsing; 10 a minute for signing in and account creation stops password guessing. | Decided 2026-10-10 |
+| 97 | Availability caching (AVL-008) | `HybridCache`, in memory on each instance, keeps what availability reads from the database (settings, service, staff member, time off, active appointments) per service, staff member, and date; slots are worked out from it on each request, so the lead time, the booking window, and pending bookings that expire never go stale. Errors such as an inactive service are cached too. Entries carry tags for the tenant, the service, and the staff member, and saving a change to any of those records clears them. One minute by default (`Availability:CacheDuration`), which bounds how long another instance shows old slots; booking reads the database, so a stale slot can't be double-booked. Chosen over caching the response, which would go stale as time passes, and over a distributed cache (Redis), one more service to run for a few database reads. | Decided 2026-10-10 |
+| 98 | Clearing the cache on commit | The database context works out from its change tracker which tags a save makes stale, and clears them once the change is committed: straight after a save, or after the transaction it was part of commits (`IUnitOfWork.InTransactionAsync`); a rollback clears nothing. Earlier, a request could cache the old data again before the commit. Chosen over clearing from each command or from domain events: no command can forget it, and owners' changes to hours or services raise no events. HybridCache runs a loader without the caller's execution context, so the loader is run in it, keeping its database commands in the request's trace. | Decided 2026-10-10 |
 
 ---
 
@@ -329,6 +332,15 @@ deployment.
 - Tests: the public limit shared across endpoints, the accounts limit counted apart, a refused registration creating
   nothing, and every anonymous endpoint naming a policy.
 
+#### 3B — Availability caching — built 2026-10-10
+- What availability reads is cached for a minute in `HybridCache`, and slots are worked out from it on each request
+  (AVL-008, #97).
+- Every save that changes what a cached copy read clears it, once committed (#98). Spans say whether the cache answered
+  (`rendivo.cache.hit`).
+- Tests: a repeated request answered without the database, bookings, guest bookings, reschedules to another staff
+  member, cancellations, hours, time off, settings, and deactivating the service each clearing it at once, and pending
+  bookings expiring while cached.
+
 #### Phase 3 scope
 - Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
 - Availability caching with `HybridCache`, invalidated on booking changes.
@@ -504,7 +516,7 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 8. ~~Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end, and tag the release.~~ Done
    2026-10-10: pull requests #7 and #8, tag `v0.2`. CI's Compose smoke test now books as a guest and waits for the
    email in Mailpit, and checks the Aspire dashboard is up.
-9. Phase 3 in milestones (#95). 3A (rate limits) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
+9. Phase 3 in milestones (#95). 3A (rate limits) and 3B (availability caching) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
    amounts and refunds) before 3D, and choose the Azure subscription and budget before 3E.
 
 ---
