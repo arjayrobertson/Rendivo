@@ -142,7 +142,8 @@ Owners book with **POST /appointments**, giving a `startUtc` from availability a
 then **POST /appointments/{id}/reschedule**, **/cancel**, **/complete**, or **/no-show**. Send the appointment's
 `version` with a change to make it fail if someone else changed the appointment first. **GET
 /appointments/{id}/history** lists every change and who made it, and **GET /customers** lists the customers with their
-completed appointments and no-shows. Every setting the API reads is listed in
+completed appointments and no-shows. **GET /dashboard** (optionally `?from=yyyy-MM-dd&to=yyyy-MM-dd`) shows the business's
+statistics. Every setting the API reads is listed in
 [the specification's § 9.2](docs/specification.md#9-system-defaults-and-limits).
 
 Guests book with **POST /t/{slug}/appointments**, giving `serviceId`, `staffMemberId`, `startUtc`, and
