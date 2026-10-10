@@ -1,4 +1,5 @@
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Tenancy;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Auth;
@@ -18,6 +19,7 @@ internal static class CustomerAccountEndpoints
             .WithTags("Customer accounts")
             .MapPost("/customers", Register)
             .AllowAnonymous()
+            .RequireAccountsRateLimit()
             .WithName("RegisterCustomer")
             .WithSummary("Create a customer account at a business")
             .WithDescription(

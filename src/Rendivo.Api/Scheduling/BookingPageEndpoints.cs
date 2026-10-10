@@ -1,4 +1,5 @@
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Tenancy;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Scheduling;
@@ -15,6 +16,7 @@ internal static class BookingPageEndpoints
 
         pages.MapGet("/services", ListServices)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("ListPublicServices")
             .WithSummary("List a business's services")
             .WithDescription("Active services by name, with duration and price.")
@@ -24,6 +26,7 @@ internal static class BookingPageEndpoints
 
         pages.MapGet("/staff", ListStaff)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("ListPublicStaff")
             .WithSummary("List a business's staff")
             .WithDescription("Active staff members by name; with `serviceId`, only those who offer that service.")
@@ -33,6 +36,7 @@ internal static class BookingPageEndpoints
 
         pages.MapGet("/availability", GetAvailability)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("GetAvailability")
             .WithSummary("Get available slots")
             .WithDescription(

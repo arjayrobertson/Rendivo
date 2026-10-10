@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-10 · **Implemented through:** Milestone 2E (OpenTelemetry): Phases 1 and 2 are complete
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3A (rate limits): Phases 1 and 2 are complete, Phase 3 is under way
 
 ---
 
@@ -73,7 +73,7 @@ Update it **in the same commit or pull request as the code change**, never after
 | Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, and the *User message* column of § 8 |
 | Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8, § 6.11 |
 | Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11 |
-| Platform admin guide | Rendivo operators | § 5 (Platform and Operations features), § 6.1, § 6.2, § 6.13, § 9.2 |
+| Platform admin guide | Rendivo operators | § 5 (Platform and Operations features), § 6.1, § 6.2, § 6.13, § 6.14, § 9.2 |
 | Developer onboarding | New contributors | Whole document, plus the planning thread |
 
 Guides only describe items with status **Implemented**.
@@ -226,6 +226,7 @@ validation error rather than a 0.
 | F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-003`, `NTF-004`, `GST-012` |
 | **Operations** | | | | | |
 | F-060 | Traces, metrics, and logs through OpenTelemetry | Platform admin | 2E | Implemented | `OBS-001`–`OBS-005` |
+| F-061 | Rate limits on endpoints that don't need sign-in | Everyone | 3A | Implemented | `LIM-001`–`LIM-003` |
 
 ---
 
@@ -394,6 +395,14 @@ validation error rather than a 0.
 | OBS-004 | Rendivo's spans, metrics, and logs name businesses, appointments, and messages by ID. They carry no names, email addresses, phone numbers, passwords, codes, or manage-link secrets: database commands are recorded without their parameter values, and the values in a URL's query string are redacted. | 2E | Implemented |
 | OBS-005 | Every error response has `traceId`, the W3C trace context of its request, so the request's trace can be found from a client's report. | 2E | Implemented |
 
+### 6.14 Rate limits (LIM)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| LIM-001 | Requests to endpoints that don't need sign-in are limited per client IP address: at most 120 a minute to all of them together, by default (§ 9.2). Health checks, the API's documentation, and endpoints that need sign-in aren't limited. | 3A | Implemented |
+| LIM-002 | Signing in and creating accounts (signing in, registering a business, creating a customer account, and accepting a staff invitation) are limited more tightly, and counted apart from `LIM-001`: at most 10 a minute per client IP address, by default, since each checks or sets a password. | 3A | Implemented |
+| LIM-003 | A request over a limit is refused with `RateLimited` (429) and does nothing; `Retry-After` gives the seconds to wait. A limit counts the requests of the last window, which slides in sixths of it. | 3A | Implemented |
+
 ## 7. Concurrency guarantees
 
 These are the promises the system makes when requests happen at the same time. Each one has a concurrency test.
@@ -458,7 +467,7 @@ It also has `traceId`, which finds the request's trace (`OBS-005`).
 | `Verification.CodeExpired` | 422 | Code past its lifetime | "That code has expired. We can send a new one." | GST-008 |
 | `Verification.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
 | `Booking.PendingExpired` | 410 | Pending booking expired before verification | "This booking expired. Please book again." | GST-009 |
-| `RateLimited` | 429 | Too many requests, such as too many codes sent to an email or requested from an IP address | "Please wait a moment and try again." | GST-010, CON-007 |
+| `RateLimited` | 429 | Too many requests: too many codes sent to an email or requested from an IP address, or too many requests from an IP address; `Retry-After` gives the seconds to wait | "Please wait a moment and try again." | GST-010, CON-007, LIM-001–LIM-003 |
 | `Validation` | 400 | Request fails validation; field errors in `errors`, keyed by the request's JSON field names | Field-specific | — |
 | `BadRequest` | 400 | The request can't be read, for example invalid JSON | "Something went wrong with that request. Please try again." | — |
 | `Conflict` | 409 | A simultaneous request changed the same data first, for example creating the same account. Retrying gets the specific error, if there is one. | "This conflicts with a change that was just made. Please try again." | — |
@@ -484,6 +493,8 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Wrong code attempts before lock | 5 | 1E | GST-008 |
 | Code sends per email | 3 per 15 minutes, by any business | 1E | GST-010 |
 | Code sends per IP address | 10 per 15 minutes, at any business | 1E | GST-010 |
+| Requests to endpoints that don't need sign-in | 120 a minute per IP address (`RateLimiting:Public`) | 3A | LIM-001 |
+| Signing in and creating accounts | 10 a minute per IP address (`RateLimiting:Accounts`) | 3A | LIM-002 |
 | Manage link secret | 256 random bits, stored as a SHA-256 hash; it doesn't expire | 1E | GST-012 |
 | Email retry delay | 10 seconds after the first failed send, doubling with each failure, at most 15 minutes | 2A | NTF-003 |
 | Email retry limit | A code email until its code expires; a confirmation email until the appointment starts, and at most 24 hours | 2A | NTF-003 |
@@ -518,6 +529,8 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 | `OTEL_EXPORTER_OTLP_HEADERS` | — | Headers for the receiver, such as an API key: `key1=value1,key2=value2` | OBS-001 |
 | `OTEL_SERVICE_NAME` | `rendivo-api` | Any text | OBS-001 |
 | `OTEL_RESOURCE_ATTRIBUTES` | — | Attributes for all telemetry, such as `service.instance.id=api-1` | OBS-001 |
+| `RateLimiting:Public:PermitLimit`, `RateLimiting:Public:Window` | `120`, `00:01:00` | A positive number; a duration of at least a second | LIM-001 |
+| `RateLimiting:Accounts:PermitLimit`, `RateLimiting:Accounts:Window` | `10`, `00:01:00` | A positive number; a duration of at least a second | LIM-002 |
 
 The `OTEL_` settings are OpenTelemetry's standard environment variables and keep their names; the exporter reads the
 other standard `OTEL_EXPORTER_OTLP_*` variables too.
@@ -551,9 +564,11 @@ other standard `OTEL_EXPORTER_OTLP_*` variables too.
   is the customer's. A customer an owner adds at another business after the account's email is verified is linked only
   when they verify their email there, or register there (`GST-011`).
 - Acting on no-shows, such as limiting customers with many: owners see the counts and decide (`CUS-001`).
-- Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
-  request seems to come from the proxy.
-- Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
+- Behind a reverse proxy, the per-IP code limit and the rate limits need the proxy's forwarded headers configured;
+  otherwise every request seems to come from the proxy.
+- Rate limits are counted by each API instance on its own, so several instances allow that many times the limit
+  (`LIM-001`, `LIM-002`). Endpoints that need sign-in aren't rate-limited, and many addresses, such as an IPv6 range,
+  each get their own limit.
 - Sampling traces: every request is traced and exported (`OBS-001`). Dashboards and alerts belong to the tool that
   receives the telemetry.
 - Error messages from other systems, such as a mail server's reply, are logged as they come and may name an email
@@ -581,6 +596,8 @@ Each question names the milestone where it must be answered. When resolved, reco
 | Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
 | Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Resolved as proposed; built in 1E (`AUTH-013`) |
 | Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Resolved as proposed; built in 1E (`AUTH-012`) |
+| Q-14 | Which payment provider takes deposits (F-046)? | PayMongo in test mode, since businesses are in the Philippines and charge in PHP (GCash, cards), behind an interface that another provider, such as Stripe, could implement | 3D | Open |
+| Q-15 | How much is a deposit, and when is it refunded? | Set per service: a fixed amount, or none. Refunded when the booking is cancelled on time; kept for a late cancellation or a no-show. An unpaid booking stays `Pending` and expires like a guest's | 3D | Open |
 
 ---
 
@@ -590,6 +607,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 3A implemented, starting Phase 3: new F-061 and LIM-001 to LIM-003 (rate limits per IP address on endpoints that don't need sign-in, tighter for signing in and creating accounts); § 8 `RateLimited` for rate limits; § 9.1 and § 9.2 the limits and their settings; § 10 limitations for several instances and signed-in endpoints, replacing the one for sign-in. Opened Q-14 (payment provider) and Q-15 (deposit amounts and refunds) for 3D. |
 | 2026-10-10 | Milestone 2E implemented, completing Phase 2: new F-060 and OBS-001 to OBS-005 (traces, metrics, and logs through OpenTelemetry, with outbox messages linked to the requests that saved them, no personal data, and `traceId` in error responses); new glossary term *Trace*; § 9.2 `OTEL_` settings; § 8 notes `traceId`; § 10 limitations for sampling and other systems' error messages. |
 | 2026-10-08 | Milestone 2D implemented: F-045 and GST-011 (linking customers to accounts, per business by default or at every business), new F-028 and CUS-001 (owners see customers with their completed appointments and no-shows); error code `Customer.NotFound`; new § 9.2 listing the API's configuration, with `Customers:AccountLinking`; § 3.2 permission to view customers; § 10 limitations for linking and no-shows. |
 | 2026-10-08 | Milestone 2C implemented: F-051 and NTF-002 (reminders 24 hours before), and new STS-006 (pending bookings that aren't confirmed in time become `Expired`); § 9 reminder timing; § 10 limitations for reminder timing and bookings from before 2C. Refined: GST-009 and STS-002 (`Expired`), HIS-001 (expiry is recorded), NTF-004 (owners' bookings get reminders). |
