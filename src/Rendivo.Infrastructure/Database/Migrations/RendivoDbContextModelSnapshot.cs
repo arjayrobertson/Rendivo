@@ -253,6 +253,9 @@ namespace Rendivo.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Email")
+                        .HasFilter("[UserId] IS NULL");
+
                     b.HasIndex("TenantId", "Email")
                         .IsUnique();
 

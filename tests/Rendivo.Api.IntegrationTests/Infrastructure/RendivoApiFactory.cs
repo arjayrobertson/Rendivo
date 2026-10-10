@@ -8,9 +8,13 @@ namespace Rendivo.Api.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Hosts the API in memory against the given SQL Server connection string. Emails are kept in <see cref="Emails"/>
-/// instead of being sent, and each request gets its own client IP address unless it sets one.
+/// instead of being sent, and each request gets its own client IP address unless it sets one. <paramref name="settings"/>
+/// override configuration, such as <c>Customers:AccountLinking</c>.
 /// </summary>
-public sealed class RendivoApiFactory(string connectionString, string environment = "Testing")
+public sealed class RendivoApiFactory(
+    string connectionString,
+    string environment = "Testing",
+    IReadOnlyDictionary<string, string>? settings = null)
     : WebApplicationFactory<Program>
 {
     /// <summary>A connection string that fails fast, for tests that must not reach a database.</summary>
@@ -35,6 +39,10 @@ public sealed class RendivoApiFactory(string connectionString, string environmen
         // Failed emails are retried within a test's patience (NTF-003).
         builder.UseSetting("Outbox:PollInterval", "00:00:00.200");
         builder.UseSetting("Outbox:RetryDelay", "00:00:00.200");
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+        {
+            builder.UseSetting(key, value);
+        }
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailTransport>(Emails);

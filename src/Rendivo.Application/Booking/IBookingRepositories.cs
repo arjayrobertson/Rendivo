@@ -1,3 +1,4 @@
+using Rendivo.Application.Customers;
 using Rendivo.Domain.Booking;
 using Rendivo.Domain.Customers;
 using Rendivo.Domain.Users;
@@ -15,6 +16,9 @@ public interface ICustomerRepository
     Task<Customer?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Customer>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>Customers whose name contains <paramref name="search"/>, or all without it, by name; at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<Customer>> SearchByNameAsync(string? search, int limit, CancellationToken cancellationToken);
 
     void Add(Customer customer);
 }
@@ -52,6 +56,9 @@ public interface IAppointmentRepository
 
     /// <summary>Whether a staff member or service has an active appointment starting after <paramref name="nowUtc"/> (SVC-008).</summary>
     Task<bool> AnyActiveUpcomingAsync(Guid? staffMemberId, Guid? serviceId, DateTime nowUtc, CancellationToken cancellationToken);
+
+    /// <summary>How the customers' appointments ended, for those with any completed or no-show (CUS-001).</summary>
+    Task<IReadOnlyDictionary<Guid, CustomerOutcomes>> CountOutcomesAsync(IReadOnlyCollection<Guid> customerIds, CancellationToken cancellationToken);
 
     void Add(Appointment appointment);
 

@@ -15,6 +15,7 @@ public class ModelTests
         ["IX_VerificationCodes_UserId_CreatedAtUtc"] = "Account codes are found by account, which isn't tenant-owned (AUTH-013).",
         ["IX_VerificationCodes_Email_CreatedAtUtc"] = "The send limit counts codes sent to an email by every business (GST-010).",
         ["IX_VerificationCodes_RequestedFromIp_CreatedAtUtc"] = "The send limit counts codes requested from an IP address at every business (GST-010).",
+        ["IX_Customers_Email"] = "Linking an account finds the businesses with a customer with its email (GST-011).",
     };
 
     [Fact]

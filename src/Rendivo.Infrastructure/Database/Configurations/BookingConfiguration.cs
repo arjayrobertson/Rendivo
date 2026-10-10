@@ -34,6 +34,9 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
             .HasConversion(email => email.Value, value => EmailAddress.Create(value))
             .HasMaxLength(EmailAddress.MaxLength);
         builder.HasIndex(customer => new { customer.TenantId, customer.Email }).IsUnique();
+
+        // Across businesses: linking an account to every business's customer with its email (GST-011).
+        builder.HasIndex(customer => customer.Email).HasFilter("[UserId] IS NULL");
         builder.Property(customer => customer.Phone).HasMaxLength(Customer.PhoneMaxLength);
     }
 }

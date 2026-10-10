@@ -92,6 +92,21 @@ public sealed class SqlServerFixture : IAsyncLifetime
         return connectionString;
     }
 
+    /// <summary>
+    /// A new database with every migration applied, dropped when the run ends. A test that hosts the API with other
+    /// settings uses one: every host's background sender takes due outbox messages from its database, and would send
+    /// other tests' emails.
+    /// </summary>
+    public async Task<string> CreateMigratedDatabaseAsync(string purpose)
+    {
+        var connectionString = NewDatabase(purpose);
+        await using var db = new RendivoDbContext(
+            new DbContextOptionsBuilder<RendivoDbContext>().UseSqlServer(connectionString).Options, new FixedTenantContext(null));
+        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+
+        return connectionString;
+    }
+
     /// <summary>A database context on the shared database, acting in <paramref name="tenantId"/>.</summary>
     public RendivoDbContext CreateDbContext(Guid? tenantId) =>
         new(new DbContextOptionsBuilder<RendivoDbContext>().UseSqlServer(ConnectionString).Options, new FixedTenantContext(tenantId));

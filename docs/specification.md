@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2C (reminders and expiry of pending bookings): Phase 1 is complete, Phase 2 is under way
+**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2D (account linking and no-show counts): Phase 1 is complete, Phase 2 is under way
 
 ---
 
@@ -144,6 +144,7 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | View working hours | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View, add, and remove time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View an appointment's history | ✅ | 🔸 | ❌ | ❌ | ❌ |
+| View customers, with their completed appointments and no-shows | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View all tenant appointments | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View appointments | ✅ | 🔸 | 🔸 once their email is verified | 🔸 via link | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -202,6 +203,7 @@ validation error rather than a 0.
 | F-025 | Dashboard statistics | Owner | 3 | Planned | — |
 | F-026 | Invite staff members to sign in | Owner, Staff | 1B | Implemented | `AUTH-011`, `CON-006` |
 | F-027 | View an appointment's history | Owner, Staff | 2B | Implemented | `HIS-001`–`HIS-003` |
+| F-028 | View customers, with their completed appointments and no-shows | Owner | 2D | Implemented | `CUS-001` |
 | **Staff** | | | | | |
 | F-030 | Add and remove own time off | Staff | 1B | Implemented | `AUTH-005`, `SCH-004`, `SCH-005` |
 | F-031 | View own appointments | Staff | 1D | Implemented | `AUTH-005` |
@@ -214,7 +216,7 @@ validation error rather than a 0.
 | F-042 | Reschedule an appointment | Owner, Customer, Guest | 1D (owners), 1E | Implemented | `BKG-011`–`BKG-013`, `GST-006`, `GST-012` |
 | F-043 | Cancel an appointment | Owner, Customer, Guest | 1D (owners), 1E | Implemented | `BKG-010`, `STS-001`, `GST-012` |
 | F-044 | Book as a guest with email verification | Guest | 1E | Implemented | `GST-001`–`GST-010`, `GST-012` |
-| F-045 | Link guest bookings to a new account | Customer | 2 | Planned | `GST-011` |
+| F-045 | Link guest bookings to a customer's account | Customer | 2D | Implemented | `GST-011`, `AUTH-012` |
 | F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
 | F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
@@ -322,7 +324,7 @@ validation error rather than a 0.
 | GST-008 | Codes are stored hashed. A code can be used once, expires after the code lifetime (§ 9), and is locked after the maximum number of wrong attempts; simultaneous attempts are checked one at a time, so each wrong one counts. Only the newest code for a booking or an account works: asking for a new one replaces the old. | 1E | Implemented |
 | GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit, and soon after its status becomes `Expired` (`STS-006`). Verifying it, or asking for a new code, afterwards returns `Booking.PendingExpired`. | 1E | Implemented |
 | GST-010 | Sending codes is rate-limited per email address, counting codes sent to it by any business, and per IP address, counting codes requested from it at any business (§ 9). A refused request returns `RateLimited`; a refused booking isn't made. | 1E | Implemented |
-| GST-011 | When a guest registers, customer records at any tenant with the same verified email are linked to the new account, keeping their booking history. | 2 | Planned |
+| GST-011 | A business's customer, with the bookings made as a guest or by an owner, is linked to the account with the same email, keeping its booking history. Which businesses are linked depends on the platform's `Customers:AccountLinking` (§ 9.2). `PerBusiness`, the default: only the business where the customer registers (`AUTH-012`). `AllBusinesses`: also, once the account's email is verified, the customer with that email at every other business, with a Customer membership there; and a customer whose email is verified later at a business (`GST-007`), if a verified account has that email. A business where the account already has another role isn't linked (`AUTH-012`). | 2D | Implemented |
 | GST-012 | A booking confirmed by its code, or a signed-in customer's confirmed booking, gets a manage link (Q-04): its secret is returned once when the booking is confirmed and emailed (`NTF-004`), and only a hash of it is stored. Whoever has the link can see, cancel, and reschedule that booking at that business, without signing in; with a wrong or missing secret the booking isn't found. | 1E | Implemented |
 
 ### 6.8 Appointment status (STS)
@@ -373,6 +375,12 @@ validation error rather than a 0.
 | HIS-002 | A change and the event that records it are saved together, through the outbox (`NTF-003`): a change that isn't saved isn't recorded, and one that is saved is recorded, usually before the response and otherwise by the background sender. An event delivered more than once is recorded once. | 2B | Implemented |
 | HIS-003 | Owners see the history of any of the business's appointments, and staff members that of their own (`AUTH-005`); for anyone else the appointment isn't found. History can't be changed or deleted through the API. | 2B | Implemented |
 
+### 6.12 Customers (CUS)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| CUS-001 | Owners can list the business's customers by name, find one by exact email or by name, and see each customer's count of completed appointments and of no-shows, counted from the appointments so they're always current. At most 100 customers are listed at once. Staff and customers can't; another business's customer isn't found (`Customer.NotFound`). | 2D | Implemented |
+
 ## 7. Concurrency guarantees
 
 These are the promises the system makes when requests happen at the same time. Each one has a concurrency test.
@@ -410,6 +418,7 @@ Every error response has a code. An error without a specific code below gets a g
 | `Customer.AlreadyRegistered` | 409 | Registering as a customer with an account that already has a role at the business | "This account already belongs to this business. Please sign in instead." | AUTH-012 |
 | `Customer.EmailNotVerified` | 403 | Seeing or changing bookings through an account whose email isn't verified | "Please verify your email address to see and change your bookings." | AUTH-013 |
 | `Customer.EmailAlreadyVerified` | 409 | Asking to verify an email that is already verified | "Your email address is already verified." | AUTH-013 |
+| `Customer.NotFound` | 404 | Unknown customer, or another business's | "We couldn't find this customer." | CUS-001 |
 | `Auth.Forbidden` | 403 | Signed in, but the role isn't allowed to do this (§ 3.2), or not on this record | "You don't have permission to do that." | AUTH-005 |
 | `Service.NotFound` | 404 | Unknown service, or another business's | "We couldn't find this service." | TEN-005 |
 | `Staff.NotFound` | 404 | Unknown staff member, or another business's | "We couldn't find this staff member." | TEN-005 |
@@ -446,6 +455,8 @@ Every error response has a code. An error without a specific code below gets a g
 
 ## 9. System defaults and limits
 
+### 9.1 Defaults and limits
+
 Values not set per tenant. Values marked **(proposed)** are confirmed in the listed milestone.
 
 | Setting | Value | Confirm in | Rule |
@@ -466,6 +477,28 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
 | Event retry limit | 7 days, with the email retry delays | 2B | HIS-002 |
 | Reminder | 24 hours before the appointment starts | 2C | NTF-002 |
 | Currency | PHP | 1B | SVC-001 |
+
+### 9.2 Configuration
+
+Settings Rendivo operators give the API, in `appsettings.json` or as environment variables with `__` for `:`
+(for example `Customers__AccountLinking`). Development has its own values in `appsettings.Development.json`.
+
+| Setting | Default | Allowed values | Rule |
+|---|---|---|---|
+| `ConnectionStrings:Rendivo` | — (required) | A SQL Server connection string | — |
+| `Jwt:SigningKey` | — (required outside Development) | At least 32 bytes | AUTH-008 |
+| `Jwt:Issuer`, `Jwt:Audience` | `rendivo`, `rendivo-api` | Any text | AUTH-008 |
+| `Jwt:AccessTokenLifetime` | `01:00:00` | A positive duration | AUTH-008 |
+| `Email:SmtpHost` | — (emails are logged instead) | A host name | NTF-001 |
+| `Email:SmtpPort` | `25` | A port number | NTF-001 |
+| `Email:SmtpUserName`, `Email:SmtpPassword` | — (no sign-in) | Text | NTF-001 |
+| `Email:From` | `Rendivo <no-reply@rendivo.local>` | An email address, with an optional name | NTF-001 |
+| `Email:LogBodies` | `false` | `true` in development only: logged emails include their codes and links | NTF-005 |
+| `Email:ManageAppointmentUrl` | The API's own appointment endpoint | A URL with `{slug}`, `{appointmentId}`, and `{token}` | GST-012 |
+| `Outbox:PayloadKey` | — (required outside Development) | 32 random bytes in base64 | NTF-003 |
+| `Outbox:PollInterval` | `00:00:05` | A positive duration | NTF-003 |
+| `Outbox:RetryDelay` | `00:00:10` | A positive duration | NTF-003 |
+| `Customers:AccountLinking` | `PerBusiness` | `PerBusiness` or `AllBusinesses` | GST-011 |
 
 ---
 
@@ -492,6 +525,10 @@ Values not set per tenant. Values marked **(proposed)** are confirmed in the lis
   deployed stay `Pending` after they expire, though they're no longer active (`GST-009`). Bookings already past their
   expiry then were marked `Expired`.
 - Revoking or renewing a manage link (`GST-012`). It works as long as the booking exists.
+- With `AllBusinesses` linking, an account sees its bookings at businesses where it never registered, since its email
+  is the customer's. A customer an owner adds at another business after the account's email is verified is linked only
+  when they verify their email there, or register there (`GST-011`).
+- Acting on no-shows, such as limiting customers with many: owners see the counts and decide (`CUS-001`).
 - Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
   request seems to come from the proxy.
 - Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
@@ -526,6 +563,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-08 | Milestone 2D implemented: F-045 and GST-011 (linking customers to accounts, per business by default or at every business), new F-028 and CUS-001 (owners see customers with their completed appointments and no-shows); error code `Customer.NotFound`; new § 9.2 listing the API's configuration, with `Customers:AccountLinking`; § 3.2 permission to view customers; § 10 limitations for linking and no-shows. |
 | 2026-10-08 | Milestone 2C implemented: F-051 and NTF-002 (reminders 24 hours before), and new STS-006 (pending bookings that aren't confirmed in time become `Expired`); § 9 reminder timing; § 10 limitations for reminder timing and bookings from before 2C. Refined: GST-009 and STS-002 (`Expired`), HIS-001 (expiry is recorded), NTF-004 (owners' bookings get reminders). |
 | 2026-10-08 | Milestone 2B implemented: new F-027 (an appointment's history) and rules HIS-001 to HIS-003, built on domain events through the outbox; § 3.2 permission to view an appointment's history; § 9 event retry limit; § 10 limitations for earlier history and expired bookings. Refined: CON-008 (covers events). |
 | 2026-10-08 | Milestone 2A implemented, starting Phase 2: NTF-003 (emails through an outbox, retried until sent or no longer useful) and new CON-008 (senders never take the same email); § 9 email retry delay, retry limit, and how long sent emails are kept; § 10 limitations for duplicate emails and changing the outbox key. Refined: NTF-005 (failed sends are retried). |

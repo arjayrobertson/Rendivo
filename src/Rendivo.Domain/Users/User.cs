@@ -55,5 +55,14 @@ public sealed class User : Entity
     }
 
     /// <summary>Records that the user proved they receive mail at their email (AUTH-013). The first time is kept.</summary>
-    public void MarkEmailVerified(DateTime nowUtc) => EmailVerifiedAtUtc ??= nowUtc;
+    public void MarkEmailVerified(DateTime nowUtc)
+    {
+        if (EmailVerifiedAtUtc is not null)
+        {
+            return;
+        }
+
+        EmailVerifiedAtUtc = nowUtc;
+        Raise(new AccountEmailVerified(Id, nowUtc));
+    }
 }

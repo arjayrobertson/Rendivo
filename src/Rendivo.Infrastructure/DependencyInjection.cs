@@ -9,6 +9,7 @@ using Rendivo.Application.Abstractions.Notifications;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
+using Rendivo.Application.Customers;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
 using Rendivo.Application.Users;
@@ -56,6 +57,11 @@ public static class DependencyInjection
         services.AddScoped<IVerificationCodeRepository, VerificationCodeRepository>();
         services.AddScoped<IAppointmentHistoryRepository, AppointmentHistoryRepository>();
         services.AddScoped<IAppointmentReminderRepository, AppointmentReminderRepository>();
+        services.AddScoped<ICustomerDirectory, CustomerDirectory>();
+        services.AddOptions<CustomerOptions>()
+            .Bind(configuration.GetSection(CustomerOptions.SectionName))
+            .Validate(customers => Enum.IsDefined(customers.AccountLinking), "Customers:AccountLinking must be PerBusiness or AllBusinesses.")
+            .ValidateOnStart();
         services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
 
         var email = configuration.GetSection(EmailOptions.SectionName);
