@@ -69,6 +69,7 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
 
         builder.Property(appointment => appointment.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(appointment => appointment.PriceAtBooking).HasPrecision(10, 2);
+        builder.Property(appointment => appointment.DepositAmount).HasPrecision(10, 2);
         builder.Property(appointment => appointment.RowVersion).IsRowVersion();
         builder.Property(appointment => appointment.ManageTokenHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
         builder.Ignore(appointment => appointment.Duration);

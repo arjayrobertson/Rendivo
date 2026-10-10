@@ -30,6 +30,9 @@ public sealed class RendivoApiFactory(
     /// <summary>The key the test host encrypts outbox messages with.</summary>
     public const string OutboxPayloadKey = "wb4w89jTAP1FN1xniI65bn0BBXhSELzu14GvMJ0MRfU=";
 
+    /// <summary>The secret the test host's payment notifications are signed with.</summary>
+    public const string PaymentWebhookSecret = "rendivo-integration-tests-webhook-secret-0123456789";
+
     public CapturedEmails Emails { get; } = new();
 
     /// <summary>The spans and logs the API exports, which would otherwise go to <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>.</summary>
@@ -41,6 +44,7 @@ public sealed class RendivoApiFactory(
         builder.UseSetting("ConnectionStrings:Rendivo", connectionString);
         builder.UseSetting("Jwt:SigningKey", SigningKey);
         builder.UseSetting("Outbox:PayloadKey", OutboxPayloadKey);
+        builder.UseSetting("Payments:WebhookSecret", PaymentWebhookSecret);
 
         // Failed emails are retried within a test's patience (NTF-003).
         builder.UseSetting("Outbox:PollInterval", "00:00:00.200");

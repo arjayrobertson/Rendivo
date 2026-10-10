@@ -112,7 +112,7 @@ internal sealed class VerifyEmailCommandHandler(
         var attempted = await unitOfWork.InTransactionAsync<Result>(
             async transactionToken =>
             {
-                await locks.LockCodeAttemptsAsync(account.Id, transactionToken);
+                await locks.LockConfirmationAsync(account.Id, transactionToken);
 
                 var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
                 var code = await codes.GetLatestForAccountAsync(account.Id, transactionToken);

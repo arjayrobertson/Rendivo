@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3C (dashboard statistics): Phases 1 and 2 are complete, Phase 3 is under way
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3D (deposits, with a fake payment provider): Phases 1 and 2 are complete, Phase 3 is under way
 
 ---
 
@@ -70,9 +70,9 @@ Update it **in the same commit or pull request as the code change**, never after
 
 | Guide | Audience | Build from |
 |---|---|---|
-| Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, and the *User message* column of § 8 |
+| Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, § 6.16, and the *User message* column of § 8 |
 | Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8, § 6.11 |
-| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11, § 6.12, § 6.15 |
+| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11, § 6.12, § 6.15, § 6.16 |
 | Platform admin guide | Rendivo operators | § 5 (Platform and Operations features), § 6.1, § 6.2, § 6.13, § 6.14, § 9.2 |
 | Developer onboarding | New contributors | Whole document, plus the planning thread |
 
@@ -137,7 +137,8 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | Register a new business, becoming its owner | ✅ | ✅ | ✅ | ✅ | ✅ |
 | View a business's public profile | ✅ | ✅ | ✅ | ✅ | ✅ |
 | View and change tenant settings (§ 4) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Create, edit, deactivate services | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Create, edit, deactivate services, and set their deposits | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Pay a booking's deposit, and see whether it's paid | — | — | ✅ | ✅ | ❌ |
 | Add, edit, deactivate staff | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Assign services to staff | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Invite a staff member to sign in | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -219,7 +220,7 @@ validation error rather than a 0.
 | F-043 | Cancel an appointment | Owner, Customer, Guest | 1D (owners), 1E | Implemented | `BKG-010`, `STS-001`, `GST-012` |
 | F-044 | Book as a guest with email verification | Guest | 1E | Implemented | `GST-001`–`GST-010`, `GST-012` |
 | F-045 | Link guest bookings to a customer's account | Customer | 2D | Implemented | `GST-011`, `AUTH-012` |
-| F-046 | Pay a deposit | Customer, Guest | 3 | Planned | — |
+| F-046 | Pay a deposit | Customer, Guest | 3D | Implemented | `DEP-001`–`DEP-006`, `CON-009` |
 | F-047 | Browse a business's active services and the staff who offer them | Everyone | 1C | Implemented | `SVC-002`, `SVC-006`, `SVC-007` |
 | **Notifications** | | | | | |
 | F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-003`, `NTF-005` |
@@ -266,7 +267,7 @@ validation error rather than a 0.
 
 | ID | Rule | Phase | Status |
 |---|---|---|---|
-| SVC-001 | A service has a name of 1–100 characters, a duration of 1 minute to 12 hours, a buffer of 0 to 4 hours, both in whole minutes, and a price of 0 to 1,000,000 PHP with at most two decimal places. | 1B | Implemented |
+| SVC-001 | A service has a name of 1–100 characters, a duration of 1 minute to 12 hours, a buffer of 0 to 4 hours, both in whole minutes, and a price of 0 to 1,000,000 PHP with at most two decimal places; and a deposit (`DEP-001`). | 1B | Implemented |
 | SVC-002 | An inactive service cannot be booked and is not shown in availability. | 1C | Implemented |
 | SVC-003 | Changing a service's duration, buffer, or price does not change existing appointments (see `BKG-008`). | 1D | Implemented |
 | SVC-004 | Services and staff members are never deleted, only deactivated and reactivated, so appointments keep them. | 1B | Implemented |
@@ -326,12 +327,12 @@ validation error rather than a 0.
 | GST-004 | If `MaxGuestBookingsPerDay` is 0, guest booking is disabled and requests return `Booking.GuestBookingDisabled`. | 1E | Implemented |
 | GST-005 | Exceeding the limit returns `Booking.RegistrationRequired`, so the client can prompt the guest to register. | 1E | Implemented |
 | GST-006 | Rescheduling is not a new booking, but when a guest reschedules through the manage link, the limit is checked for the local date the appointment moves to, not counting the appointment itself. An owner's reschedule isn't limited. | 1E | Implemented |
-| GST-007 | Entering the correct code before it expires changes the booking to `Confirmed` and sets the customer's `EmailVerifiedAtUtc`, and the account's if the customer has one (`AUTH-013`). The confirmation email follows (`NTF-004`). | 1E | Implemented |
+| GST-007 | Entering the correct code before it expires changes the booking to `Confirmed`, unless its deposit is still due (`DEP-002`), and sets the customer's `EmailVerifiedAtUtc`, and the account's if the customer has one (`AUTH-013`). The confirmation email follows (`NTF-004`). | 1E | Implemented |
 | GST-008 | Codes are stored hashed. A code can be used once, expires after the code lifetime (§ 9), and is locked after the maximum number of wrong attempts; simultaneous attempts are checked one at a time, so each wrong one counts. Only the newest code for a booking or an account works: asking for a new one replaces the old. | 1E | Implemented |
 | GST-009 | A `Pending` booking past `PendingExpiresAt` is no longer active: it frees its slot and stops counting toward the guest limit, and soon after its status becomes `Expired` (`STS-006`). Verifying it, or asking for a new code, afterwards returns `Booking.PendingExpired`. | 1E | Implemented |
 | GST-010 | Sending codes is rate-limited per email address, counting codes sent to it by any business, and per IP address, counting codes requested from it at any business (§ 9). A refused request returns `RateLimited`; a refused booking isn't made. | 1E | Implemented |
 | GST-011 | A business's customer, with the bookings made as a guest or by an owner, is linked to the account with the same email, keeping its booking history. Which businesses are linked depends on the platform's `Customers:AccountLinking` (§ 9.2). `PerBusiness`, the default: only the business where the customer registers (`AUTH-012`). `AllBusinesses`: also, once the account's email is verified, the customer with that email at every other business, with a Customer membership there; and a customer whose email is verified later at a business (`GST-007`), if a verified account has that email. A business where the account already has another role isn't linked (`AUTH-012`). | 2D | Implemented |
-| GST-012 | A booking confirmed by its code, or a signed-in customer's confirmed booking, gets a manage link (Q-04): its secret is returned once when the booking is confirmed and emailed (`NTF-004`), and only a hash of it is stored. Whoever has the link can see, cancel, and reschedule that booking at that business, without signing in; with a wrong or missing secret the booking isn't found. | 1E | Implemented |
+| GST-012 | A booking confirmed by its code or its deposit, or a signed-in customer's confirmed booking, gets a manage link (Q-04): its secret is returned once when the booking is confirmed and emailed (`NTF-004`), and only a hash of it is stored. Whoever has the link can see, cancel, and reschedule that booking at that business, without signing in; with a wrong or missing secret the booking isn't found. | 1E | Implemented |
 
 ### 6.8 Appointment status (STS)
 
@@ -341,12 +342,12 @@ validation error rather than a 0.
 | STS-002 | `Completed`, `NoShow`, `Cancelled`, and `Expired` are final. | 1D | Implemented |
 | STS-003 | `Completed` and `NoShow` can only be set once the appointment has started (at or after `StartUtc`). | 1D | Implemented |
 | STS-004 | A status change based on an outdated copy of the appointment fails with `Appointment.ConcurrencyConflict` (`RowVersion`). | 1D | Implemented |
-| STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified, and as `Pending`, like a guest's, when it isn't (Q-10, Q-12); an owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Implemented |
+| STS-005 | A registered customer's booking starts as `Confirmed` when their account's email is verified, and as `Pending`, like a guest's, when it isn't (Q-10, Q-12); it's `Pending` too while its deposit is due (`DEP-002`). An owner's booking for a customer starts as `Confirmed` without verification (Q-06). | 1E | Implemented |
 | STS-006 | A `Pending` booking that isn't confirmed by `PendingExpiresAt` becomes `Expired`, usually within seconds, unless it was cancelled first. | 2C | Implemented |
 
 | From | To | Who | Condition |
 |---|---|---|---|
-| Pending | Confirmed | System | The guest or customer enters the correct code in time (`GST-007`) |
+| Pending | Confirmed | System | In time, the guest or customer enters the correct code (`GST-007`) and the deposit is paid (`DEP-002`), whichever is needed; confirmed by the last |
 | Pending | Cancelled | Customer, guest, owner | — |
 | Confirmed | Cancelled | Customer, guest, owner | Late if after the deadline (`BKG-010`) |
 | Confirmed | Completed | Staff (own), owner | Once it has started (`STS-003`) |
@@ -413,6 +414,17 @@ validation error rather than a 0.
 | DSH-002 | *Booked* appointments are confirmed, completed, and no-show ones; pending, cancelled, and expired bookings are counted apart. Each date of the period shows its booked, completed, no-show, and cancelled appointments. The totals add pending bookings, late cancellations (`BKG-010`), expired bookings, the no-show rate (no-shows out of completed appointments and no-shows, to three decimal places; none when there are neither), and completed revenue (the prices of completed appointments as booked, `BKG-008`). | 3C | Implemented |
 | DSH-003 | Staff members with booked appointments in the period are listed busiest first: by booked hours (the services' durations, without buffers), then by booked appointments, then by name, each with their completed appointments and no-shows. | 3C | Implemented |
 
+### 6.16 Deposits (DEP)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| DEP-001 | An owner can set a service's deposit: 0 (none) up to its price, in PHP with at most two decimal places. A booking keeps the deposit it was booked with, as it keeps its price (`BKG-008`). | 3D | Implemented |
+| DEP-002 | A guest's or customer's own booking of a service with a deposit is `Pending` until the deposit is paid, as well as until its code is entered when one is needed (`GST-002`, `STS-005`). It's `Confirmed` once both are done, by whichever comes last, and only then gets its manage link and confirmation email (`GST-012`, `NTF-004`). Unpaid in time, it expires like any pending booking (`GST-009`). Owners' bookings take no deposit. | 3D | Implemented |
+| DEP-003 | Whoever has the booking's ID pays its deposit through the payment provider's checkout, which starting the payment returns: the same checkout each time while the deposit is due. Starting one for a booking that has expired is `Booking.PendingExpired`; for one with no deposit due, `Payment.NoDepositDue`. | 3D | Implemented |
+| DEP-004 | The provider reports a paid deposit in a notification signed with the webhook secret (§ 9.2); one unsigned, wrongly signed, or more than 5 minutes old is refused (`Payment.WebhookInvalid`). A payment reported more than once is recorded once (`CON-009`). | 3D | Implemented |
+| DEP-005 | A paid deposit is refunded in full when its booking is cancelled on time (`BKG-010`), or when it's paid after its booking stopped holding its time, such as one expired or cancelled. It's kept for a late cancellation or a no-show. Refunds go through the outbox and are retried until the provider makes them (`NTF-003`). A deposit never paid is void once its booking is cancelled or expires. | 3D | Implemented |
+| DEP-006 | Until a real provider is chosen (Q-14), a fake one takes payments: its checkout is a page of the API with a button that pays, sending the same signed notification a provider would. Nothing is charged, and refunds succeed at once. | 3D | Implemented |
+
 ## 7. Concurrency guarantees
 
 These are the promises the system makes when requests happen at the same time. Each one has a concurrency test.
@@ -427,6 +439,7 @@ These are the promises the system makes when requests happen at the same time. E
 | CON-006 | Of simultaneous acceptances of one staff invitation, exactly one succeeds; the others get `Staff.InvitationInvalid`. | An acceptance is saved only while the invitation is still unused (a concurrency token) | 1B | Implemented |
 | CON-007 | Simultaneous requests for codes cannot together exceed the send limits (`GST-010`). | App locks on the email address and on the IP address, held while the codes are counted and the new one saved | 1E | Implemented |
 | CON-008 | Simultaneous outbox senders, such as several API instances, never take the same email or event (`NTF-003`, `HIS-002`). | A sender takes due messages in one statement that skips rows another sender is taking (`READPAST`) and leases them for 2 minutes; the request that saves a message holds the first lease | 2A | Implemented |
+| CON-009 | A payment the provider reports several times, even at once, is recorded once, and confirms its booking once (`DEP-004`). | The confirmation lock on the booking, also taken by code attempts, held while the payment is read and marked paid | 3D | Implemented |
 
 ---
 
@@ -476,7 +489,10 @@ It also has `traceId`, which finds the request's trace (`OBS-005`).
 | `Verification.CodeInvalid` | 422 | Wrong code, a code that was already used or replaced, or no code | "That code isn't right. Please try again." | GST-008 |
 | `Verification.CodeExpired` | 422 | Code past its lifetime | "That code has expired. We can send a new one." | GST-008 |
 | `Verification.TooManyAttempts` | 429 | Too many wrong codes | "Too many attempts. Please request a new code." | GST-008 |
-| `Booking.PendingExpired` | 410 | Pending booking expired before verification | "This booking expired. Please book again." | GST-009 |
+| `Booking.PendingExpired` | 410 | Pending booking expired before verification or payment | "This booking expired. Please book again." | GST-009 |
+| `Payment.NoDepositDue` | 409 | Paying or asking for the deposit of a booking that has none due: none, or already paid | "There's no deposit to pay for this booking." | DEP-003 |
+| `Payment.WebhookInvalid` | 400 | A payment notification without the provider's valid, recent signature | — (for the provider) | DEP-004 |
+| `Payment.ProviderUnavailable` | 503 | The payment provider couldn't start a checkout | "Payments aren't available right now. Please try again in a moment." | DEP-003 |
 | `RateLimited` | 429 | Too many requests: too many codes sent to an email or requested from an IP address, or too many requests from an IP address; `Retry-After` gives the seconds to wait | "Please wait a moment and try again." | GST-010, CON-007, LIM-001–LIM-003 |
 | `Validation` | 400 | Request fails validation; field errors in `errors`, keyed by the request's JSON field names | Field-specific | — |
 | `BadRequest` | 400 | The request can't be read, for example invalid JSON | "Something went wrong with that request. Please try again." | — |
@@ -542,6 +558,9 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 | `RateLimiting:Public:PermitLimit`, `RateLimiting:Public:Window` | `120`, `00:01:00` | A positive number; a duration of at least a second | LIM-001 |
 | `RateLimiting:Accounts:PermitLimit`, `RateLimiting:Accounts:Window` | `10`, `00:01:00` | A positive number; a duration of at least a second | LIM-002 |
 | `Availability:CacheDuration` | `00:01:00` | A duration; `00:00:00` turns caching off | AVL-008 |
+| `Payments:Provider` | `Fake` | `Fake`, the only provider so far | DEP-006 |
+| `Payments:WebhookSecret` | — (required outside Development) | At least 32 characters; the provider signs notifications with it | DEP-004 |
+| `Payments:FakeCheckoutUrl` | `http://localhost:5005/payments/fake/{reference}` | A URL with `{reference}` | DEP-006 |
 
 The `OTEL_` settings are OpenTelemetry's standard environment variables and keep their names; the exporter reads the
 other standard `OTEL_EXPORTER_OTLP_*` variables too.
@@ -582,6 +601,9 @@ other standard `OTEL_EXPORTER_OTLP_*` variables too.
   each get their own limit.
 - Availability is cached by each API instance on its own: after a change saved by one instance, another can show the
   old slots until its copy expires, a minute by default (`AVL-008`). Booking still refuses a time that's taken.
+- Real payments: deposits go through a fake provider that charges nothing, and anyone can pay at its checkout
+  (`DEP-006`, Q-14). Owners can't refund a deposit kept for a late cancellation or a no-show, or take one for their own
+  bookings, and customers aren't emailed about refunds (`DEP-005`).
 - Sampling traces: every request is traced and exported (`OBS-001`). Dashboards and alerts belong to the tool that
   receives the telemetry.
 - Error messages from other systems, such as a mail server's reply, are logged as they come and may name an email
@@ -609,8 +631,8 @@ Each question names the milestone where it must be answered. When resolved, reco
 | Q-11 | Is there a *Manager* role between Owner and Staff (for example, manages schedules but not settings or prices)? | Not in Phase 1; revisit after Phase 1 | 1A | Resolved: no Manager role in Phase 1 (§ 3.1) |
 | Q-12 | Must an account's email be verified, and when? Accounts aren't verified in 1A, yet Q-10's proposed answer and `GST-011` rely on verified emails. | Verify with a one-time code, reusing the 1E guest mechanism; required before a registered customer's booking is `Confirmed` and before `GST-011` links bookings | 1D | Resolved as proposed; built in 1E (`AUTH-013`) |
 | Q-13 | How does a customer create an account at a business? | On the business's pages (`/t/{slug}/…`): create the account, or prove an existing account's password as in `TEN-001`, and add a Customer membership | 1D | Resolved as proposed; built in 1E (`AUTH-012`) |
-| Q-14 | Which payment provider takes deposits (F-046)? | PayMongo in test mode, since businesses are in the Philippines and charge in PHP (GCash, cards), behind an interface that another provider, such as Stripe, could implement | 3D | Open |
-| Q-15 | How much is a deposit, and when is it refunded? | Set per service: a fixed amount, or none. Refunded when the booking is cancelled on time; kept for a late cancellation or a no-show. An unpaid booking stays `Pending` and expires like a guest's | 3D | Open |
+| Q-14 | Which payment provider takes deposits (F-046)? | PayMongo in test mode, since businesses are in the Philippines and charge in PHP (GCash, cards), behind an interface that another provider, such as Stripe, could implement | Before deposits take real money | Open: the interface and a fake provider are built (`DEP-006`); the real provider is still to choose |
+| Q-15 | How much is a deposit, and when is it refunded? | Set per service: a fixed amount, or none. Refunded when the booking is cancelled on time; kept for a late cancellation or a no-show. An unpaid booking stays `Pending` and expires like a guest's | 3D | Resolved as proposed (`DEP-001`, `DEP-002`, `DEP-005`) |
 
 ---
 
@@ -620,6 +642,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 3D implemented: F-046 (deposits) and new DEP-001 to DEP-006 and CON-009, with a fake payment provider; error codes `Payment.NoDepositDue`, `Payment.WebhookInvalid`, and `Payment.ProviderUnavailable`; § 9.2 `Payments` settings; § 3.2 permissions; § 10 limitations. Q-15 resolved as proposed; Q-14 stays open for the real provider. Refined: SVC-001, GST-007, GST-012, STS-005, and the Pending to Confirmed transition (a deposit due keeps a booking pending). |
 | 2026-10-10 | Milestone 3C implemented: F-025 (dashboard statistics) and new DSH-001 to DSH-003; § 3.2 permission to view the statistics. |
 | 2026-10-10 | Milestone 3B implemented: new AVL-008 (availability is cached for up to a minute and cleared by every change it depends on), added to F-040; § 9.2 `Availability:CacheDuration`; § 10 limitation for several instances. |
 | 2026-10-10 | Milestone 3A implemented, starting Phase 3: new F-061 and LIM-001 to LIM-003 (rate limits per IP address on endpoints that don't need sign-in, tighter for signing in and creating accounts); § 8 `RateLimited` for rate limits; § 9.1 and § 9.2 the limits and their settings; § 10 limitations for several instances and signed-in endpoints, replacing the one for sign-in. Opened Q-14 (payment provider) and Q-15 (deposit amounts and refunds) for 3D. |

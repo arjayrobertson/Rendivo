@@ -9,11 +9,12 @@ using Rendivo.Domain.Common;
 namespace Rendivo.Application.Catalog;
 
 /// <summary>Adds a service to the current tenant (F-021). New services are active.</summary>
-public sealed record CreateServiceCommand(string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price)
+/// <param name="Deposit">Paid by guests and customers when they book; none when it's missing (DEP-001).</param>
+public sealed record CreateServiceCommand(string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price, decimal? Deposit = null)
     : ICommand<ServiceResponse>;
 
 /// <summary>Changes a service; appointments already booked keep what they were booked with (SVC-003).</summary>
-public sealed record UpdateServiceCommand(Guid ServiceId, string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price)
+public sealed record UpdateServiceCommand(Guid ServiceId, string Name, int? DurationMinutes, int? BufferMinutes, decimal? Price, decimal? Deposit = null)
     : ICommand<ServiceResponse>;
 
 /// <summary>Deactivates or reactivates a service. Services are never deleted (SVC-004).</summary>
@@ -28,6 +29,7 @@ internal sealed class CreateServiceCommandValidator : AbstractValidator<CreateSe
         RuleFor(command => command.DurationMinutes).ValidDurationMinutes();
         RuleFor(command => command.BufferMinutes).ValidBufferMinutes();
         RuleFor(command => command.Price).ValidPrice();
+        RuleFor(command => command.Deposit).ValidDeposit(command => command.Price);
     }
 }
 
@@ -40,6 +42,7 @@ internal sealed class UpdateServiceCommandValidator : AbstractValidator<UpdateSe
         RuleFor(command => command.DurationMinutes).ValidDurationMinutes();
         RuleFor(command => command.BufferMinutes).ValidBufferMinutes();
         RuleFor(command => command.Price).ValidPrice();
+        RuleFor(command => command.Deposit).ValidDeposit(command => command.Price);
     }
 }
 
@@ -58,7 +61,8 @@ internal sealed class CreateServiceCommandHandler(
             TimeSpan.FromMinutes(command.DurationMinutes!.Value),
             TimeSpan.FromMinutes(command.BufferMinutes!.Value),
             command.Price!.Value,
-            timeProvider.GetUtcNow().UtcDateTime);
+            timeProvider.GetUtcNow().UtcDateTime,
+            command.Deposit ?? 0m);
         services.Add(service);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -81,7 +85,8 @@ internal sealed class UpdateServiceCommandHandler(IServiceRepository services, I
             command.Name,
             TimeSpan.FromMinutes(command.DurationMinutes!.Value),
             TimeSpan.FromMinutes(command.BufferMinutes!.Value),
-            command.Price!.Value);
+            command.Price!.Value,
+            command.Deposit ?? 0m);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ServiceResponse.From(service);

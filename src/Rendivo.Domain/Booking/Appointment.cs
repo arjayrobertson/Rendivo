@@ -5,7 +5,10 @@ namespace Rendivo.Domain.Booking;
 
 public enum AppointmentStatus
 {
-    /// <summary>Waiting for the customer to verify their email (GST-002); not active once it expires (GST-009).</summary>
+    /// <summary>
+    /// Waiting for the customer to verify their email (GST-002), to pay its deposit (DEP-002), or both; not active once
+    /// it expires (GST-009).
+    /// </summary>
     Pending,
     Confirmed,
     Cancelled,
@@ -32,7 +35,8 @@ public sealed class Appointment : Entity, ITenantOwned
         TimeSpan duration,
         TimeSpan buffer,
         decimal price,
-        AppointmentStatus status,
+        decimal deposit,
+        bool awaitingCode,
         DateTime createdAtUtc)
         : base(id)
     {
@@ -44,8 +48,11 @@ public sealed class Appointment : Entity, ITenantOwned
         EndUtc = startUtc + duration;
         BlockedUntilUtc = EndUtc + buffer;
         PriceAtBooking = price;
-        Status = status;
-        PendingExpiresAtUtc = status == AppointmentStatus.Pending ? createdAtUtc + PendingLifetime : null;
+        DepositAmount = deposit;
+        IsAwaitingCode = awaitingCode;
+        IsAwaitingDeposit = deposit > 0;
+        Status = awaitingCode || IsAwaitingDeposit ? AppointmentStatus.Pending : AppointmentStatus.Confirmed;
+        PendingExpiresAtUtc = Status == AppointmentStatus.Pending ? createdAtUtc + PendingLifetime : null;
         CreatedAtUtc = createdAtUtc;
     }
 
@@ -72,6 +79,15 @@ public sealed class Appointment : Entity, ITenantOwned
 
     /// <summary>The service's price when it was booked, in PHP (BKG-008).</summary>
     public decimal PriceAtBooking { get; private set; }
+
+    /// <summary>The deposit due when it was booked, in PHP; 0 for none (DEP-001).</summary>
+    public decimal DepositAmount { get; private set; }
+
+    /// <summary>A pending booking waiting for its email to be verified with a code (GST-002, STS-005).</summary>
+    public bool IsAwaitingCode { get; private set; }
+
+    /// <summary>A pending booking waiting for its deposit to be paid (DEP-002).</summary>
+    public bool IsAwaitingDeposit { get; private set; }
 
     public AppointmentStatus Status { get; private set; }
 
@@ -101,16 +117,31 @@ public sealed class Appointment : Entity, ITenantOwned
 
     public TimeSpan Buffer => BlockedUntilUtc - EndUtc;
 
-    /// <summary>A confirmed booking that keeps the service's duration, buffer, and price as they are now (BKG-008).</summary>
+    /// <summary>
+    /// An owner's confirmed booking that keeps the service's duration, buffer, and price as they are now (BKG-008). Owners'
+    /// bookings take no deposit (DEP-002).
+    /// </summary>
     public static Appointment Book(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
-        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Confirmed, nowUtc), nowUtc);
+        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, 0m, false, nowUtc), nowUtc);
 
     /// <summary>
-    /// A booking that waits <see cref="PendingLifetime"/> for the customer to verify their email (GST-002). It holds
-    /// its time until then (GST-009).
+    /// A guest's or customer's own booking, which also keeps the service's deposit (DEP-001). It's confirmed at once, or
+    /// waits <see cref="PendingLifetime"/> for its email to be verified, its deposit to be paid, or both (GST-002,
+    /// DEP-002), holding its time until then (GST-009).
     /// </summary>
+    public static Appointment BookForCustomer(
+        Guid tenantId,
+        Guid staffMemberId,
+        Service service,
+        Guid customerId,
+        DateTime startUtc,
+        DateTime nowUtc,
+        bool mustVerifyEmail) =>
+        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, service.Deposit, mustVerifyEmail, nowUtc), nowUtc);
+
+    /// <summary>A booking that waits for the customer to verify their email, and to pay the service's deposit if it has one.</summary>
     public static Appointment BookPending(Guid tenantId, Guid staffMemberId, Service service, Guid customerId, DateTime startUtc, DateTime nowUtc) =>
-        Booked(new(NewId(), tenantId, staffMemberId, service.Id, customerId, startUtc, service.Duration, service.Buffer, service.Price, AppointmentStatus.Pending, nowUtc), nowUtc);
+        BookForCustomer(tenantId, staffMemberId, service, customerId, startUtc, nowUtc, mustVerifyEmail: true);
 
     /// <summary>Not active because its email wasn't verified in time (GST-009): expired, or pending past its expiry.</summary>
     public bool HasExpiredAt(DateTime nowUtc) =>
@@ -121,23 +152,17 @@ public sealed class Appointment : Entity, ITenantOwned
         Status == AppointmentStatus.Confirmed
         || (Status == AppointmentStatus.Pending && PendingExpiresAtUtc > nowUtc);
 
-    /// <summary>Pending to Confirmed, once the customer's email is verified in time (GST-007, GST-009).</summary>
-    public Result Confirm(DateTime nowUtc)
-    {
-        if (HasExpiredAt(nowUtc))
-        {
-            return Result.Failure(BookingErrors.PendingExpired);
-        }
+    /// <summary>
+    /// The customer's email was verified in time (GST-007, GST-009): Pending to Confirmed, unless its deposit is still
+    /// due (DEP-002).
+    /// </summary>
+    public Result Confirm(DateTime nowUtc) => Settle(nowUtc, IsAwaitingCode, () => IsAwaitingCode = false);
 
-        if (Status != AppointmentStatus.Pending)
-        {
-            return Result.Failure(AppointmentErrors.InvalidStatusTransition);
-        }
-
-        Status = AppointmentStatus.Confirmed;
-        Raise(new AppointmentConfirmed(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
-        return Result.Success();
-    }
+    /// <summary>
+    /// The deposit was paid while the booking still held its time (DEP-002): Pending to Confirmed, unless its email
+    /// still has to be verified.
+    /// </summary>
+    public Result PayDeposit(DateTime nowUtc) => Settle(nowUtc, IsAwaitingDeposit, () => IsAwaitingDeposit = false);
 
     /// <summary>Pending to Expired, once it's past its expiry without being confirmed (STS-006).</summary>
     public Result Expire(DateTime nowUtc)
@@ -219,6 +244,29 @@ public sealed class Appointment : Entity, ITenantOwned
         Raise(status == AppointmentStatus.Completed
             ? new AppointmentCompleted(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc)
             : new AppointmentMarkedNoShow(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
+        return Result.Success();
+    }
+
+    // Settles one of what a pending booking waits for; it's confirmed once nothing is left (DEP-002).
+    private Result Settle(DateTime nowUtc, bool awaited, Action settle)
+    {
+        if (HasExpiredAt(nowUtc))
+        {
+            return Result.Failure(BookingErrors.PendingExpired);
+        }
+
+        if (Status != AppointmentStatus.Pending || !awaited)
+        {
+            return Result.Failure(AppointmentErrors.InvalidStatusTransition);
+        }
+
+        settle();
+        if (!IsAwaitingCode && !IsAwaitingDeposit)
+        {
+            Status = AppointmentStatus.Confirmed;
+            Raise(new AppointmentConfirmed(Id, TenantId, Status, StaffMemberId, StartUtc, nowUtc));
+        }
+
         return Result.Success();
     }
 

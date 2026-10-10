@@ -3,10 +3,12 @@ using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Notifications;
 using Rendivo.Application.Common;
+using Rendivo.Application.Payments;
 using Rendivo.Application.Verification;
 using Rendivo.Domain.Booking;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Customers;
+using Rendivo.Domain.Payments;
 using Rendivo.Domain.Users;
 using Rendivo.Domain.Verification;
 
@@ -14,7 +16,8 @@ namespace Rendivo.Application.Booking;
 
 /// <summary>
 /// A guest books for themselves at the business in the URL (F-044). The booking is <c>Pending</c> until the guest
-/// enters the code emailed to them (GST-002), and a guest may hold only so many bookings a day (GST-003).
+/// enters the code emailed to them (GST-002), and pays the service's deposit if it has one (DEP-002). A guest may
+/// hold only so many bookings a day (GST-003).
 /// </summary>
 public sealed record BookAsGuestCommand(Guid? ServiceId, Guid? StaffMemberId, DateTime? StartUtc, GuestDetails? Guest)
     : ICommand<AppointmentResponse>;
@@ -24,7 +27,8 @@ public sealed record GuestDetails(string Name, string Email, string? Phone) : IP
 
 /// <summary>
 /// A signed-in customer books for themselves (F-041). It's <c>Confirmed</c> if their account's email is verified,
-/// otherwise <c>Pending</c> until they enter the code emailed to them (STS-005, AUTH-013).
+/// otherwise <c>Pending</c> until they enter the code emailed to them (STS-005, AUTH-013); and <c>Pending</c> until the
+/// service's deposit is paid, if it has one (DEP-002).
 /// </summary>
 public sealed record BookAsCustomerCommand(Guid? ServiceId, Guid? StaffMemberId, DateTime? StartUtc) : ICommand<AppointmentResponse>;
 
@@ -121,6 +125,7 @@ internal sealed class SelfBookingDesk(
     BookingSchedule schedule,
     ICustomerRepository customers,
     IAppointmentRepository appointments,
+    IPaymentRepository payments,
     VerificationCodeIssuer codes,
     INotificationOutbox notifications,
     IUnitOfWork unitOfWork,
@@ -169,11 +174,17 @@ internal sealed class SelfBookingDesk(
                     customers.Add(customer);
                 }
 
-                Appointment appointment;
-                if (booker.MustVerifyEmail)
+                // Pending while its email is to be verified or its deposit paid (STS-005, DEP-002).
+                var appointment = Appointment.BookForCustomer(
+                    tenant.Id, staffMember.Id, service, customer.Id, startUtc, nowUtc, booker.MustVerifyEmail);
+                appointments.Add(appointment);
+                if (appointment.IsAwaitingDeposit)
                 {
-                    appointment = Appointment.BookPending(tenant.Id, staffMember.Id, service, customer.Id, startUtc, nowUtc);
-                    appointments.Add(appointment);
+                    payments.Add(Payment.ForDeposit(tenant.Id, appointment.Id, appointment.DepositAmount, nowUtc));
+                }
+
+                if (appointment.IsAwaitingCode)
+                {
                     var issued = await codes.IssueAsync(
                         customer.Email,
                         ipAddress => VerificationCode.ForAppointment(tenant.Id, customer.Email, appointment.Id, ipAddress, nowUtc),
@@ -188,13 +199,11 @@ internal sealed class SelfBookingDesk(
                         customer.Email.Value, customer.Name, target.Business, issued.Value.PlainCode, issued.Value.Code.ExpiresAtUtc, target.Details(appointment));
                     notifications.Add(notification);
                 }
-                else
+
+                if (appointment.Status == AppointmentStatus.Confirmed)
                 {
-                    appointment = Appointment.Book(tenant.Id, staffMember.Id, service, customer.Id, startUtc, nowUtc);
                     var (manageToken, manageTokenHash) = SecretTokens.Create();
                     appointment.SetManageTokenHash(manageTokenHash);
-                    appointments.Add(appointment);
-
                     var notification = new BookingConfirmedNotification(
                         customer.Email.Value, customer.Name, target.Business, target.Details(appointment), manageToken);
                     notifications.Add(notification);

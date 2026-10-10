@@ -19,6 +19,7 @@ services:
       Email__SmtpPort: "1025"
       Email__ManageAppointmentUrl: "http://localhost:8080/t/{slug}/appointments/{appointmentId}?token={token}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
+      Payments__FakeCheckoutUrl: "http://localhost:8080/payments/fake/{reference}"
     depends_on:
       sqlserver:
         condition: service_healthy

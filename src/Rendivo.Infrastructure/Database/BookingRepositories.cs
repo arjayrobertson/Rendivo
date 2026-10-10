@@ -235,8 +235,8 @@ internal sealed class SqlServerBookingLocks(RendivoDbContext db, RendivoMetrics 
         }
     }
 
-    public Task LockCodeAttemptsAsync(Guid subjectId, CancellationToken cancellationToken) =>
-        LockAsync("code-attempts", $"{subjectId:N}", cancellationToken);
+    public Task LockConfirmationAsync(Guid subjectId, CancellationToken cancellationToken) =>
+        LockAsync("confirmation", $"{subjectId:N}", cancellationToken);
 
     // Lock names are at most 255 characters, and an email address can be 254: lock on a hash of it.
     private static string HashOf(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

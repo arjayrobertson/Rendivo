@@ -6,10 +6,12 @@ using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Notifications;
+using Rendivo.Application.Abstractions.Payments;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Customers;
+using Rendivo.Application.Payments;
 using Rendivo.Application.Scheduling;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
@@ -21,6 +23,7 @@ using Rendivo.Infrastructure.Database;
 using Rendivo.Infrastructure.Health;
 using Rendivo.Infrastructure.Notifications;
 using Rendivo.Infrastructure.Outbox;
+using Rendivo.Infrastructure.Payments;
 
 namespace Rendivo.Infrastructure;
 
@@ -66,6 +69,16 @@ public static class DependencyInjection
             .Validate(customers => Enum.IsDefined(customers.AccountLinking), "Customers:AccountLinking must be PerBusiness or AllBusinesses.")
             .ValidateOnStart();
         services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
+        services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddOptions<PaymentOptions>()
+            .Bind(configuration.GetSection(PaymentOptions.SectionName))
+            .Validate(payments => payments.Provider == PaymentOptions.FakeProvider, "Payments:Provider must be Fake, the only provider so far.")
+            .Validate(
+                payments => payments.WebhookSecret.Length >= 32,
+                "Payments:WebhookSecret must be at least 32 characters. Outside Development, set it with the Payments__WebhookSecret environment variable.")
+            .ValidateOnStart();
+        services.AddSingleton<FakePaymentProvider>();
+        services.AddSingleton<IPaymentProvider>(provider => provider.GetRequiredService<FakePaymentProvider>());
 
         services.AddHybridCache();
         services.AddOptions<AvailabilityCacheOptions>()

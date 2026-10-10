@@ -45,8 +45,9 @@ public sealed class EndpointAccessTests : IAsyncDisposable
     [Trait("Rule", "LIM-002")]
     public void Every_anonymous_endpoint_is_rate_limited()
     {
-        // Static files' routes, such as favicon.svg, have no leading slash.
-        string[] unlimited = ["health/", "openapi/", "scalar", "favicon."];
+        // Static files' routes, such as favicon.svg, have no leading slash. The payment provider's notifications are
+        // signed instead, and may come many at once.
+        string[] unlimited = ["health/", "openapi/", "scalar", "favicon.", "payments/webhook"];
         var endpoints = RouteEndpoints()
             .Where(endpoint => endpoint.RoutePattern.RawText != StaticFileFallback && endpoint.Metadata.OfType<IAllowAnonymous>().Any())
             .ToList();

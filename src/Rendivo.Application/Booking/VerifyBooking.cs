@@ -2,7 +2,7 @@ using FluentValidation;
 using Rendivo.Application.Abstractions.Data;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Notifications;
-using Rendivo.Application.Common;
+using Rendivo.Application.Payments;
 using Rendivo.Application.Users;
 using Rendivo.Application.Verification;
 using Rendivo.Domain.Booking;
@@ -12,16 +12,17 @@ using Rendivo.Domain.Verification;
 namespace Rendivo.Application.Booking;
 
 /// <summary>
-/// Confirms a pending booking with the code emailed for it (GST-007). It also verifies the customer's email, and their
-/// account's when they have one (AUTH-013). The confirmation email carries the booking's manage link (GST-012).
+/// Confirms a pending booking with the code emailed for it (GST-007), unless its deposit is still due (DEP-002). It also
+/// verifies the customer's email, and their account's when they have one (AUTH-013). The confirmation email carries the
+/// booking's manage link (GST-012).
 /// </summary>
 public sealed record VerifyAppointmentCommand(Guid AppointmentId, string Code) : ICommand<VerifiedAppointmentResponse>;
 
 /// <param name="ManageToken">
 /// The secret in the booking's manage link, for viewing, cancelling, or rescheduling it without signing in (GST-012).
-/// It's also emailed; keep it private.
+/// It's also emailed; keep it private. None while the deposit is due: it's emailed once the deposit is paid.
 /// </param>
-public sealed record VerifiedAppointmentResponse(AppointmentResponse Appointment, string ManageToken);
+public sealed record VerifiedAppointmentResponse(AppointmentResponse Appointment, string? ManageToken);
 
 /// <summary>Emails a new code for a pending booking; it replaces earlier ones (GST-008), within the send limits (GST-010).</summary>
 public sealed record ResendAppointmentCodeCommand(Guid AppointmentId) : ICommand<VerificationCodeSentResponse>;
@@ -41,8 +42,7 @@ internal sealed class VerifyAppointmentCommandHandler(
     IUserRepository users,
     IVerificationCodeRepository codes,
     IBookingLocks locks,
-    BookingTargets targets,
-    INotificationOutbox notifications,
+    BookingConfirmation confirmation,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider) : ICommandHandler<VerifyAppointmentCommand, VerifiedAppointmentResponse>
 {
@@ -63,7 +63,7 @@ internal sealed class VerifyAppointmentCommandHandler(
             attempted = await unitOfWork.InTransactionAsync<Result>(
                 async transactionToken =>
                 {
-                    await locks.LockCodeAttemptsAsync(appointment.Id, transactionToken);
+                    await locks.LockConfirmationAsync(appointment.Id, transactionToken);
 
                     var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
                     if (appointment.HasExpiredAt(nowUtc))
@@ -93,12 +93,9 @@ internal sealed class VerifyAppointmentCommandHandler(
                             account.MarkEmailVerified(nowUtc);
                         }
 
-                        (manageToken, var manageTokenHash) = SecretTokens.Create();
-                        appointment.SetManageTokenHash(manageTokenHash);
-                        if (await targets.OfAsync(appointment, transactionToken) is { } target)
+                        if (appointment.Status == AppointmentStatus.Confirmed)
                         {
-                            notifications.Add(new BookingConfirmedNotification(
-                                customer.Email.Value, customer.Name, target.Business, target.Details(appointment), manageToken));
+                            manageToken = await confirmation.IssueAsync(appointment, transactionToken);
                         }
                     }
 
@@ -119,7 +116,7 @@ internal sealed class VerifyAppointmentCommandHandler(
         }
 
         var verifiedCustomer = (await customers.GetByIdAsync(appointment.CustomerId, cancellationToken))!;
-        return new VerifiedAppointmentResponse(AppointmentResponse.From(appointment, verifiedCustomer), manageToken!);
+        return new VerifiedAppointmentResponse(AppointmentResponse.From(appointment, verifiedCustomer), manageToken);
     }
 }
 

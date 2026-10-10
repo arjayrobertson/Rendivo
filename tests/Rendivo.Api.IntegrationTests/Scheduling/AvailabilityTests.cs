@@ -167,7 +167,7 @@ public class AvailabilityTests(SqlServerFixture sqlServer)
         var offeringTheService = await (await client.GetAsync($"/t/{slug}/staff?serviceId={setup.Service.Id}", TestContext.Current.CancellationToken))
             .ReadAsync<List<PublicStaffMemberResponse>>();
 
-        services.ShouldBe([new PublicServiceResponse(setup.Service.Id, setup.Service.Name, 60, setup.Service.Price)]);
+        services.ShouldBe([new PublicServiceResponse(setup.Service.Id, setup.Service.Name, 60, setup.Service.Price, 0m)]);
         everyone.Select(staff => staff.Id).ShouldBe([colleague.Id, setup.StaffMember.Id], ignoreOrder: true);
         offeringTheService.ShouldBe([new PublicStaffMemberResponse(setup.StaffMember.Id, setup.StaffMember.DisplayName)]);
     }

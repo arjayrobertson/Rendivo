@@ -30,4 +30,11 @@ internal static class ServiceValidation
         .WithMessage($"Use 0 to {Service.MaxPrice:N0} PHP.")
         .Must(price => decimal.Round(price!.Value, 2) == price)
         .WithMessage("Use at most two decimal places.");
+
+    // DEP-001: none, or up to the price, which is checked first.
+    public static void ValidDeposit<T>(this IRuleBuilder<T, decimal?> rule, Func<T, decimal?> price) => rule
+        .Must((command, deposit) => deposit is null || (deposit >= 0m && deposit <= (price(command) ?? 0m)))
+        .WithMessage("Use 0 up to the price, in PHP. Leave it out for no deposit.")
+        .Must(deposit => deposit is null || decimal.Round(deposit.Value, 2) == deposit)
+        .WithMessage("Use at most two decimal places.");
 }

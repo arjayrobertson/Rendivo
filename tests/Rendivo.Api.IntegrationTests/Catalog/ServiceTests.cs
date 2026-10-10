@@ -25,7 +25,7 @@ public class ServiceTests(SqlServerFixture sqlServer)
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var created = await response.ReadAsync<ServiceResponse>();
-        created.ShouldBe(new ServiceResponse(created.Id, "Teeth cleaning", 45, 15, 1_250.50m, IsActive: true));
+        created.ShouldBe(new ServiceResponse(created.Id, "Teeth cleaning", 45, 15, 1_250.50m, IsActive: true, Deposit: 0m));
         response.Headers.Location?.ToString().ShouldBe($"/services/{created.Id}");
         (await (await client.SendAsync(HttpMethod.Get, $"/services/{created.Id}", token: owner.AccessToken))
             .ReadAsync<ServiceResponse>()).ShouldBe(created);
@@ -72,7 +72,7 @@ public class ServiceTests(SqlServerFixture sqlServer)
         }, owner.AccessToken);
 
         (await response.ReadAsync<ServiceResponse>())
-            .ShouldBe(new ServiceResponse(service.Id, "Deep cleaning", 90, 0, 0m, IsActive: true));
+            .ShouldBe(new ServiceResponse(service.Id, "Deep cleaning", 90, 0, 0m, IsActive: true, Deposit: 0m));
     }
 
     [Fact]

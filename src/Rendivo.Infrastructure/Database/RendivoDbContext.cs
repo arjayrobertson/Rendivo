@@ -9,6 +9,7 @@ using Rendivo.Domain.Booking;
 using Rendivo.Domain.Catalog;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Customers;
+using Rendivo.Domain.Payments;
 using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
@@ -79,6 +80,8 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
     public DbSet<AppointmentHistoryEntry> AppointmentHistory => Set<AppointmentHistoryEntry>();
 
     public DbSet<AppointmentReminder> AppointmentReminders => Set<AppointmentReminder>();
+
+    public DbSet<Payment> Payments => Set<Payment>();
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 

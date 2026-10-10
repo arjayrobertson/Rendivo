@@ -5,6 +5,7 @@ using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Abstractions.Telemetry;
 using Rendivo.Application.Auth;
 using Rendivo.Application.Booking;
+using Rendivo.Application.Payments;
 using Rendivo.Application.Verification;
 
 namespace Rendivo.Application;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<SelfBookingDesk>();
         services.AddScoped<SelfServiceAccess>();
         services.AddScoped<VerificationCodeIssuer>();
+        services.AddScoped<BookingConfirmation>();
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
         AddHandlers(services, assembly, typeof(ICommandHandler<,>));
         AddHandlers(services, assembly, typeof(IQueryHandler<,>));
