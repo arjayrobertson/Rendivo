@@ -112,6 +112,38 @@ public sealed class RateLimitTests(SqlServerFixture sqlServer) : IAsyncLifetime
         (await client.SendAsync(HttpMethod.Get, $"/t/{slug}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    [Trait("Rule", "LIM-001")]
+    public async Task Behind_a_proxy_limits_count_per_forwarded_client_address()
+    {
+        sqlServer.SkipIfUnavailable();
+        await using var behindProxy = new RendivoApiFactory(
+            await sqlServer.CreateMigratedDatabaseAsync("BehindProxy"),
+            settings: new Dictionary<string, string>
+            {
+                ["RateLimiting:Public:PermitLimit"] = $"{PublicLimit}",
+                ["ForwardedHeaders:Enabled"] = "true",
+            });
+        using var client = behindProxy.CreateClient();
+        var owner = await client.RegisterAsync();
+
+        // Every request reaches the API from a different proxy, as the test host gives each its own address.
+        for (var i = 0; i < PublicLimit; i++)
+        {
+            (await ThroughProxyAsync(client, owner.Tenant!.Slug, "203.0.113.7")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        (await ThroughProxyAsync(client, owner.Tenant!.Slug, "203.0.113.7")).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await ThroughProxyAsync(client, owner.Tenant.Slug, "203.0.113.8")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private static Task<HttpResponseMessage> ThroughProxyAsync(HttpClient client, string slug, string clientAddress)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/t/{slug}");
+        request.Headers.Add("X-Forwarded-For", clientAddress);
+        return client.SendAsync(request, CancellationToken);
+    }
+
     private static Task<HttpResponseMessage> SignInAsync(HttpClient client, string email, string password, string ip) =>
         client.SendAsync(HttpMethod.Post, "/auth/sign-in", new { email, password }, clientIp: ip);
 

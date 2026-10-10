@@ -86,7 +86,13 @@ refuse cross-tenant references, and tests cover each layer.
 - OpenTelemetry (traces, metrics, logs over OTLP), Serilog, RFC 7807 Problem Details with a stable error `code`,
   health checks, OpenAPI with Scalar
 - xUnit v3, Shouldly, Testcontainers, NetArchTest
-- Docker Compose (SQL Server, Mailpit, Aspire dashboard), GitHub Actions
+- Docker Compose (SQL Server, Mailpit, Aspire dashboard), GitHub Actions, Azure Container Apps and Azure SQL (Bicep)
+
+## Deployment
+
+The API deploys to Azure Container Apps with the Azure SQL Database free offer, from GitHub Actions after CI passes on
+`main`: the infrastructure is in Bicep, GitHub signs in to Azure with OpenID Connect, and migrations run as a deployment
+step. See [docs/deployment.md](docs/deployment.md).
 
 ## Run locally
 

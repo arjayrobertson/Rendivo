@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3D (deposits, with a fake payment provider): Phases 1 and 2 are complete, Phase 3 is under way
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3E (Azure deployment): Phases 1 and 2 are complete, Phase 3 is under way
 
 ---
 
@@ -561,6 +561,7 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 | `Payments:Provider` | `Fake` | `Fake`, the only provider so far | DEP-006 |
 | `Payments:WebhookSecret` | — (required outside Development) | At least 32 characters; the provider signs notifications with it | DEP-004 |
 | `Payments:FakeCheckoutUrl` | `http://localhost:5005/payments/fake/{reference}` | A URL with `{reference}` | DEP-006 |
+| `ForwardedHeaders:Enabled` | `false` | `true` when every request comes through a reverse proxy that adds `X-Forwarded-For`, such as Azure Container Apps' ingress: the client's address is then read from it | LIM-001, GST-010 |
 
 The `OTEL_` settings are OpenTelemetry's standard environment variables and keep their names; the exporter reads the
 other standard `OTEL_EXPORTER_OTLP_*` variables too.
@@ -594,8 +595,9 @@ other standard `OTEL_EXPORTER_OTLP_*` variables too.
   is the customer's. A customer an owner adds at another business after the account's email is verified is linked only
   when they verify their email there, or register there (`GST-011`).
 - Acting on no-shows, such as limiting customers with many: owners see the counts and decide (`CUS-001`).
-- Behind a reverse proxy, the per-IP code limit and the rate limits need the proxy's forwarded headers configured;
-  otherwise every request seems to come from the proxy.
+- Behind a reverse proxy, the per-IP code limit and the rate limits need `ForwardedHeaders:Enabled` (§ 9.2);
+  otherwise every request seems to come from the proxy. With it on, a client that reaches the API without the proxy
+  can claim any address, so turn it on only when every request comes through the proxy.
 - Rate limits are counted by each API instance on its own, so several instances allow that many times the limit
   (`LIM-001`, `LIM-002`). Endpoints that need sign-in aren't rate-limited, and many addresses, such as an IPv6 range,
   each get their own limit.
@@ -642,6 +644,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 3E: the API can be deployed to Azure ([deployment.md](deployment.md)). New § 9.2 setting `ForwardedHeaders:Enabled`, so limits count per client behind a proxy (LIM-001, GST-010); § 10 limitation for proxies refined. No rules changed. |
 | 2026-10-10 | Milestone 3D implemented: F-046 (deposits) and new DEP-001 to DEP-006 and CON-009, with a fake payment provider; error codes `Payment.NoDepositDue`, `Payment.WebhookInvalid`, and `Payment.ProviderUnavailable`; § 9.2 `Payments` settings; § 3.2 permissions; § 10 limitations. Q-15 resolved as proposed; Q-14 stays open for the real provider. Refined: SVC-001, GST-007, GST-012, STS-005, and the Pending to Confirmed transition (a deposit due keeps a booking pending). |
 | 2026-10-10 | Milestone 3C implemented: F-025 (dashboard statistics) and new DSH-001 to DSH-003; § 3.2 permission to view the statistics. |
 | 2026-10-10 | Milestone 3B implemented: new AVL-008 (availability is cached for up to a minute and cleared by every change it depends on), added to F-040; § 9.2 `Availability:CacheDuration`; § 10 limitation for several instances. |
