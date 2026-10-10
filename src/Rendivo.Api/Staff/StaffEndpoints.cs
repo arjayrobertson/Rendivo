@@ -1,5 +1,6 @@
 using Rendivo.Api.Auth;
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Tenancy;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Auth;
@@ -38,6 +39,7 @@ internal static class StaffEndpoints
             .WithTags("Staff")
             .MapPost("/staff-invitations/accept", AcceptInvitation)
             .AllowAnonymous()
+            .RequireAccountsRateLimit()
             .WithName("AcceptStaffInvitation")
             .WithSummary("Accept a staff invitation")
             .WithDescription(

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Rendivo.Api.IntegrationTests.Infrastructure;
@@ -33,6 +34,34 @@ public sealed class EndpointAccessTests : IAsyncDisposable
 
         endpoints.Count.ShouldBeGreaterThan(5);
         undeclared.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Every endpoint that doesn't need sign-in is rate-limited (LIM-001, LIM-002), apart from health checks for probes,
+    /// and the API's documentation and static files.
+    /// </summary>
+    [Fact]
+    [Trait("Rule", "LIM-001")]
+    [Trait("Rule", "LIM-002")]
+    public void Every_anonymous_endpoint_is_rate_limited()
+    {
+        // Static files' routes, such as favicon.svg, have no leading slash.
+        string[] unlimited = ["health/", "openapi/", "scalar", "favicon."];
+        var endpoints = RouteEndpoints()
+            .Where(endpoint => endpoint.RoutePattern.RawText != StaticFileFallback && endpoint.Metadata.OfType<IAllowAnonymous>().Any())
+            .ToList();
+
+        var notLimited = endpoints
+            .Where(endpoint => !unlimited.Any(prefix => endpoint.RoutePattern.RawText!.TrimStart('/').StartsWith(prefix, StringComparison.Ordinal)))
+            .Where(endpoint => endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>() is null)
+            .Select(endpoint => endpoint.DisplayName ?? endpoint.RoutePattern.RawText)
+            .ToList();
+
+        endpoints.Count.ShouldBeGreaterThan(10);
+        notLimited.ShouldBeEmpty();
+        RouteEndpoints()
+            .Single(endpoint => endpoint.RoutePattern.RawText == "/auth/sign-in")
+            .Metadata.GetMetadata<EnableRateLimitingAttribute>()!.PolicyName.ShouldBe("accounts");
     }
 
     [Theory]

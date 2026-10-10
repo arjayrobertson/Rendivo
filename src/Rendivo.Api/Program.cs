@@ -8,6 +8,7 @@ using Rendivo.Api.Health;
 using Rendivo.Api.Observability;
 using Rendivo.Api.OpenApi;
 using Rendivo.Api.Platform;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Scheduling;
 using Rendivo.Api.Staff;
 using Rendivo.Api.Tenancy;
@@ -36,7 +37,8 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddRendivoAuthentication(builder.Configuration)
-    .AddRendivoTenancy();
+    .AddRendivoTenancy()
+    .AddRendivoRateLimiting(builder.Configuration);
 
 if (builder.Environment.IsDevelopment())
 {
@@ -54,6 +56,7 @@ app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequire
 app.UseTenantOnRequestSpan();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Every endpoint states who may call it; EndpointAccessTests fails for one that doesn't.
 app.MapStaticAssets().AllowAnonymous();

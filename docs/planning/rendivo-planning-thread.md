@@ -31,6 +31,7 @@
 | 2026-10-08 | Milestone 2C built: reminder emails, and pending bookings that expire, both on events scheduled through the outbox. Added decisions #79–#83. |
 | 2026-10-08 | Milestone 2D built: linking customers to accounts, per business or at every business by configuration, and owners' customer list with no-show counts. Added decisions #84–#87. |
 | 2026-10-10 | Milestone 2E built: traces, metrics, and logs through OpenTelemetry. Phase 2 is complete. Added decisions #88–#94. |
+| 2026-10-10 | Phase 2 merged (pull requests #7 and #8) and tagged `v0.2`. Phase 3 split into milestones 3A–3E; 3A built: rate limits. Added decisions #95–#96. |
 
 ---
 
@@ -150,6 +151,8 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 92 | Metrics (OBS-003) | `RendivoMetrics` in Application uses only .NET's `System.Diagnostics.Metrics` through the host's `IMeterFactory`, so Application takes no OpenTelemetry dependency and tests measure one host. Commands and queries are measured by name and error code, which covers booking conflicts and limits without a counter per feature; the outbox's lag is from when a message was due, read as the sender takes it. | Decided 2026-10-10 |
 | 93 | No personal data in telemetry (OBS-004) | Spans and metrics name records by ID only, the SQL client doesn't record parameter values, and ASP.NET Core redacts query string values, which hide manage-link secrets. A test runs a guest's booking, code, and manage link, a customer's registration, and a failed sign-in, and checks every exported span and log for their personal data and secrets. | Decided 2026-10-10 |
 | 94 | Testing telemetry | The test host adds exporters that keep spans and copies of log records in memory. Instrumentation listens to every host in the process, so each test sends its requests with its own `traceparent` and reads only its trace. | Decided 2026-10-10 |
+| 95 | Phase 3 milestones | 3A: rate limits on public endpoints, which close a known gap (§ 10) and need no outside service. 3B: availability caching with `HybridCache`. 3C: owners' dashboard statistics (F-025). 3D: deposits (F-046), once Q-14 (provider) and Q-15 (amounts and refunds) are answered. 3E: Azure deployment, once a subscription and budget are chosen. Those needing no outside account come first. | Decided 2026-10-10 |
+| 96 | Rate limits (LIM) | ASP.NET Core's rate limiter, partitioned by client IP address, with sliding windows of six segments, so a burst at a window's edge can't double a limit. Endpoints name a policy (`public` or `accounts`), checked by a test, rather than a global limiter that would also count health probes and signed-in users. Counted in memory by each instance: unlike the code send limits (#61), a few extra requests across instances are harmless, and the database stays out of every public request. 120 a minute for public endpoints allows a booking page's browsing; 10 a minute for signing in and account creation stops password guessing. | Decided 2026-10-10 |
 
 ---
 
@@ -315,6 +318,18 @@ Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status 
 **Done when:** a test shows events are not lost and are retried when the email provider fails.
 
 ### Phase 3 — Product polish (3–4 weeks)
+
+Built in milestones (#95): 3A rate limits; 3B availability caching; 3C dashboard statistics; 3D deposits; 3E Azure
+deployment.
+
+#### 3A — Rate limits — built 2026-10-10
+- ASP.NET Core's rate limiter, per client IP address: one limit for every endpoint that doesn't need sign-in, and a
+  tighter one for signing in and creating accounts (F-061, LIM-001–LIM-003, #96).
+- `RateLimited` with `Retry-After`; limits configurable under `RateLimiting`.
+- Tests: the public limit shared across endpoints, the accounts limit counted apart, a refused registration creating
+  nothing, and every anonymous endpoint naming a policy.
+
+#### Phase 3 scope
 - Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
 - Availability caching with `HybridCache`, invalidated on booking changes.
 - Rate limiting on all public endpoints.
@@ -486,8 +501,11 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
    2026-10-08, followed the same day by 2B (domain events and appointment history), 2C (reminders and expiry), and 2D
    (account linking and no-show counts), and on 2026-10-10 by 2E (OpenTelemetry), which completes Phase 2.
-8. Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end (Mailpit shows the emails, the
-   Aspire dashboard shows a booking's trace), and tag the release. Phase 3 starts with deposits and rate limiting.
+8. ~~Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end, and tag the release.~~ Done
+   2026-10-10: pull requests #7 and #8, tag `v0.2`. CI's Compose smoke test now books as a guest and waits for the
+   email in Mailpit, and checks the Aspire dashboard is up.
+9. Phase 3 in milestones (#95). 3A (rate limits) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
+   amounts and refunds) before 3D, and choose the Azure subscription and budget before 3E.
 
 ---
 

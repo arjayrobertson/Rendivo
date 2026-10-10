@@ -1,4 +1,5 @@
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Auth;
 
@@ -18,6 +19,7 @@ internal static class AuthEndpoints
 
         auth.MapPost("/sign-in", SignIn)
             .AllowAnonymous()
+            .RequireAccountsRateLimit()
             .WithName("SignIn")
             .WithSummary("Sign in")
             .WithDescription(

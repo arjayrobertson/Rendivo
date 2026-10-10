@@ -1,5 +1,6 @@
 using Rendivo.Api.Auth;
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Tenancy;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Auth;
@@ -29,6 +30,7 @@ internal static class TenantEndpoints
         app.MapPost("/tenants", RegisterTenant)
             .WithTags("Tenants")
             .AllowAnonymous()
+            .RequireAccountsRateLimit()
             .WithName("RegisterTenant")
             .WithSummary("Register a business")
             .WithDescription(
@@ -43,6 +45,7 @@ internal static class TenantEndpoints
             .WithTags("Public")
             .MapGet(string.Empty, GetPublicProfile)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("GetPublicTenantProfile")
             .WithSummary("Get a business's public profile")
             .WithDescription("The name and time zone of the business the slug names, for its booking pages.")

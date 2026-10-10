@@ -1,5 +1,6 @@
 using Rendivo.Api.Auth;
 using Rendivo.Api.Errors;
+using Rendivo.Api.RateLimiting;
 using Rendivo.Api.Tenancy;
 using Rendivo.Application.Abstractions.Messaging;
 using Rendivo.Application.Booking;
@@ -40,6 +41,7 @@ internal static class CustomerBookingEndpoints
     {
         guests.MapPost(string.Empty, BookAsGuest)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("BookAsGuest")
             .WithSummary("Book as a guest")
             .WithDescription(
@@ -56,6 +58,7 @@ internal static class CustomerBookingEndpoints
 
         guests.MapPost("/{appointmentId:guid}/verify", Verify)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("VerifyBooking")
             .WithSummary("Confirm a pending booking with its code")
             .WithDescription(
@@ -72,6 +75,7 @@ internal static class CustomerBookingEndpoints
 
         guests.MapPost("/{appointmentId:guid}/resend-code", ResendCode)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("ResendBookingCode")
             .WithSummary("Email a new code for a pending booking")
             .WithDescription("The new code replaces earlier ones. Code emails are rate-limited (`RateLimited`).")
@@ -83,6 +87,7 @@ internal static class CustomerBookingEndpoints
 
         guests.MapGet("/{appointmentId:guid}", GetWithToken)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("GetBookingWithLink")
             .WithSummary("Get a booking from its manage link")
             .WithDescription("The address in the confirmation email's link." + ManageTokenDescription)
@@ -91,6 +96,7 @@ internal static class CustomerBookingEndpoints
 
         guests.MapPost("/{appointmentId:guid}/cancel", CancelWithToken)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("CancelBookingWithLink")
             .WithSummary("Cancel a booking from its manage link")
             .WithDescription("Inside the cancellation deadline it's flagged late." + ManageTokenDescription)
@@ -101,6 +107,7 @@ internal static class CustomerBookingEndpoints
 
         guests.MapPost("/{appointmentId:guid}/reschedule", RescheduleWithToken)
             .AllowAnonymous()
+            .RequirePublicRateLimit()
             .WithName("RescheduleBookingWithLink")
             .WithSummary("Move a booking from its manage link")
             .WithDescription(
