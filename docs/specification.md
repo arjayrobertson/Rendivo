@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-08 · **Implemented through:** Milestone 2D (account linking and no-show counts): Phase 1 is complete, Phase 2 is under way
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 2E (OpenTelemetry): Phases 1 and 2 are complete
 
 ---
 
@@ -73,7 +73,7 @@ Update it **in the same commit or pull request as the code change**, never after
 | Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, and the *User message* column of § 8 |
 | Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8, § 6.11 |
 | Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11 |
-| Platform admin guide | Rendivo operators | § 5 (Platform features), § 6.1, § 6.2 |
+| Platform admin guide | Rendivo operators | § 5 (Platform and Operations features), § 6.1, § 6.2, § 6.13, § 9.2 |
 | Developer onboarding | New contributors | Whole document, plus the planning thread |
 
 Guides only describe items with status **Implemented**.
@@ -109,6 +109,7 @@ Guides only describe items with status **Implemented**.
 | Membership | An account's role (Owner, Staff, or Customer) in one tenant. |
 | Access token | What a signed-in client sends with each request. It names the account, and at most one tenant with the account's role there. |
 | Platform admin | A Rendivo operator. Manages tenants, never the data inside them. |
+| Trace | The record of one request, or one piece of background work, as it passes through Rendivo: a tree of *spans*, such as its commands, database commands, and emails sent, with the logs written along the way. |
 
 ---
 
@@ -223,6 +224,8 @@ validation error rather than a 0.
 | F-050 | Verification code email | Guest, Customer | 1E | Implemented | `NTF-001`, `NTF-003`, `NTF-005` |
 | F-051 | Reminder emails | Customer, Guest | 2C | Implemented | `NTF-002`, `NTF-003` |
 | F-052 | Booking confirmation email with the manage link | Guest, Customer | 1E | Implemented | `NTF-003`, `NTF-004`, `GST-012` |
+| **Operations** | | | | | |
+| F-060 | Traces, metrics, and logs through OpenTelemetry | Platform admin | 2E | Implemented | `OBS-001`–`OBS-005` |
 
 ---
 
@@ -381,6 +384,16 @@ validation error rather than a 0.
 |---|---|---|---|
 | CUS-001 | Owners can list the business's customers by name, find one by exact email or by name, and see each customer's count of completed appointments and of no-shows, counted from the appointments so they're always current. At most 100 customers are listed at once. Staff and customers can't; another business's customer isn't found (`Customer.NotFound`). | 2D | Implemented |
 
+### 6.13 Observability (OBS)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| OBS-001 | Every request is traced, with each command or query it runs, its database commands, and the emails and events it sends; the request's span names its business by ID (`rendivo.tenant.id`). Health checks aren't traced, nor are database commands outside another span, such as the outbox checking for messages every few seconds. Every log event carries the trace and span it was written in. Traces, metrics, and logs are exported over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (§ 9.2). | 2E | Implemented |
+| OBS-002 | Each attempt to send an outbox message, an email or an event, is a span with its outcome: `sent`, `failed` (it's retried), or `abandoned`. A message sent by the request that saved it is part of the request's trace; one sent later, after a failure or when it's due, starts a trace of its own, linked to the trace that saved it. An event's span names its business. | 2E | Implemented |
+| OBS-003 | Metrics: how long each command and query takes and how it ends (`rendivo.use_case.duration`, with `error.type` set to the error code of one that fails); outbox messages by type and outcome (`rendivo.outbox.messages`) and how long after they were due they're sent (`rendivo.outbox.lag`); how long requests wait for booking locks, by kind and outcome (`rendivo.lock.wait`); and the metrics of ASP.NET Core, the SQL Server client, and the .NET runtime. Durations are in seconds. | 2E | Implemented |
+| OBS-004 | Rendivo's spans, metrics, and logs name businesses, appointments, and messages by ID. They carry no names, email addresses, phone numbers, passwords, codes, or manage-link secrets: database commands are recorded without their parameter values, and the values in a URL's query string are redacted. | 2E | Implemented |
+| OBS-005 | Every error response has `traceId`, the W3C trace context of its request, so the request's trace can be found from a client's report. | 2E | Implemented |
+
 ## 7. Concurrency guarantees
 
 These are the promises the system makes when requests happen at the same time. Each one has a concurrency test.
@@ -405,6 +418,7 @@ Returned as RFC 7807 Problem Details with the code in the `code` extension. Clie
 Every error response has a code. An error without a specific code below gets a general one for its status:
 `BadRequest` (400), `Auth.Unauthenticated` (401), `Auth.Forbidden` (403), `NotFound` (404), `MethodNotAllowed` (405),
 `Conflict` (409), `UnsupportedMediaType` (415), `RateLimited` (429), or `ServerError` (500 and above).
+It also has `traceId`, which finds the request's trace (`OBS-005`).
 
 | Code | HTTP | When | User message | Rule |
 |---|---|---|---|---|
@@ -499,6 +513,14 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 | `Outbox:PollInterval` | `00:00:05` | A positive duration | NTF-003 |
 | `Outbox:RetryDelay` | `00:00:10` | A positive duration | NTF-003 |
 | `Customers:AccountLinking` | `PerBusiness` | `PerBusiness` or `AllBusinesses` | GST-011 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — (telemetry isn't exported); `http://localhost:4317` in Development | The URL of an OTLP receiver, such as an OpenTelemetry Collector or the Aspire dashboard | OBS-001 |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | `grpc` or `http/protobuf` | OBS-001 |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | Headers for the receiver, such as an API key: `key1=value1,key2=value2` | OBS-001 |
+| `OTEL_SERVICE_NAME` | `rendivo-api` | Any text | OBS-001 |
+| `OTEL_RESOURCE_ATTRIBUTES` | — | Attributes for all telemetry, such as `service.instance.id=api-1` | OBS-001 |
+
+The `OTEL_` settings are OpenTelemetry's standard environment variables and keep their names; the exporter reads the
+other standard `OTEL_EXPORTER_OTLP_*` variables too.
 
 ---
 
@@ -532,6 +554,11 @@ Settings Rendivo operators give the API, in `appsettings.json` or as environment
 - Behind a reverse proxy, the per-IP code limit needs the proxy's forwarded headers configured; otherwise every
   request seems to come from the proxy.
 - Rate limiting of sign-in and registration, until public endpoints are rate-limited in Phase 3.
+- Sampling traces: every request is traced and exported (`OBS-001`). Dashboards and alerts belong to the tool that
+  receives the telemetry.
+- Error messages from other systems, such as a mail server's reply, are logged as they come and may name an email
+  address (`OBS-004`). In development, `Email:LogBodies` logs emails' text, codes and links included, and exports it
+  with the other logs.
 
 ---
 
@@ -563,6 +590,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 2E implemented, completing Phase 2: new F-060 and OBS-001 to OBS-005 (traces, metrics, and logs through OpenTelemetry, with outbox messages linked to the requests that saved them, no personal data, and `traceId` in error responses); new glossary term *Trace*; § 9.2 `OTEL_` settings; § 8 notes `traceId`; § 10 limitations for sampling and other systems' error messages. |
 | 2026-10-08 | Milestone 2D implemented: F-045 and GST-011 (linking customers to accounts, per business by default or at every business), new F-028 and CUS-001 (owners see customers with their completed appointments and no-shows); error code `Customer.NotFound`; new § 9.2 listing the API's configuration, with `Customers:AccountLinking`; § 3.2 permission to view customers; § 10 limitations for linking and no-shows. |
 | 2026-10-08 | Milestone 2C implemented: F-051 and NTF-002 (reminders 24 hours before), and new STS-006 (pending bookings that aren't confirmed in time become `Expired`); § 9 reminder timing; § 10 limitations for reminder timing and bookings from before 2C. Refined: GST-009 and STS-002 (`Expired`), HIS-001 (expiry is recorded), NTF-004 (owners' bookings get reminders). |
 | 2026-10-08 | Milestone 2B implemented: new F-027 (an appointment's history) and rules HIS-001 to HIS-003, built on domain events through the outbox; § 3.2 permission to view an appointment's history; § 9 event retry limit; § 10 limitations for earlier history and expired bookings. Refined: CON-008 (covers events). |

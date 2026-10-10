@@ -1,7 +1,8 @@
-# Local development stack: the API, SQL Server, and Mailpit.
+# Local development stack: the API, SQL Server, Mailpit, and the Aspire dashboard for telemetry.
 #   docker compose up --build
 #   API + docs:  http://localhost:8080/scalar
 #   Mailpit UI:  http://localhost:8025
+#   Traces, metrics, and logs: http://localhost:18888
 name: rendivo
 
 services:
@@ -17,10 +18,13 @@ services:
       Email__SmtpHost: mailpit
       Email__SmtpPort: "1025"
       Email__ManageAppointmentUrl: "http://localhost:8080/t/{slug}/appointments/{appointmentId}?token={token}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
     depends_on:
       sqlserver:
         condition: service_healthy
       mailpit:
+        condition: service_started
+      aspire-dashboard:
         condition: service_started
 
   sqlserver:
@@ -44,6 +48,15 @@ services:
     ports:
       - "1025:1025" # SMTP
       - "8025:8025" # Web UI
+
+  # Shows the API's traces, metrics, and logs, received over OTLP. Without sign-in: for local development only.
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
+    ports:
+      - "18888:18888" # Web UI
+      - "4317:18889"  # OTLP over gRPC, for the API run with dotnet run
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
 
 volumes:
   sqlserver-data:

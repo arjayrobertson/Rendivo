@@ -18,7 +18,7 @@ How to run Rendivo, check it by hand, and run the tests before you commit.
 | Tool | Needed for | Check |
 |---|---|---|
 | [.NET 10 SDK](https://dotnet.microsoft.com/download) | Building, running, testing | `dotnet --version` shows `10.0.x` |
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | SQL Server, Mailpit, integration tests against a real database | `docker version` shows a *Server* section |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | SQL Server, Mailpit, the Aspire dashboard, integration tests against a real database | `docker version` shows a *Server* section |
 | Git | Committing | `git --version` |
 
 You can build, run, and test without Docker, but SQL Server isn't available: `/health/ready` reports unhealthy and the
@@ -57,14 +57,14 @@ fails with *The provided file path does not exist*.
 ### A. The API from the SDK, dependencies in Docker (day-to-day development)
 
 ```bash
-docker compose up -d sqlserver mailpit
+docker compose up -d sqlserver mailpit aspire-dashboard
 dotnet run --project src/Rendivo.Api
 ```
 
 The API listens on **http://localhost:5005** and opens the API reference in your browser. In Development it applies
 the database migrations at startup, creating the `Rendivo` database if it's missing; the console shows
-`Applied 1 migration(s) to database Rendivo` the first time. Stop it with `Ctrl+C`, and stop the containers with
-`docker compose stop`.
+`Applied 1 migration(s) to database Rendivo` the first time. It sends its traces, metrics, and logs to the Aspire
+dashboard on `localhost:4317`. Stop it with `Ctrl+C`, and stop the containers with `docker compose stop`.
 
 ### B. Everything in Docker (the same way CI runs it)
 
@@ -93,6 +93,7 @@ To run it against a real database without Docker, see [Testing without Docker, S
 | Liveness | http://localhost:5005/health/live | http://localhost:8080/health/live |
 | Readiness (checks SQL Server) | http://localhost:5005/health/ready | http://localhost:8080/health/ready |
 | Mailpit inbox | http://localhost:8025 | http://localhost:8025 |
+| Aspire dashboard (traces, metrics, logs) | http://localhost:18888 | http://localhost:18888 |
 
 SQL Server is on `localhost,1433`, user `sa`, password `Rendivo_Dev_Passw0rd!` unless you set `MSSQL_SA_PASSWORD`.
 This password is for local development only.
@@ -168,6 +169,15 @@ docker compose exec sqlserver /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -
 
 The console shows one Serilog line per request, for example `HTTP GET /health/live responded 200 in 0.6 ms`.
 Anything logged as `ERR` or `FTL` needs a look.
+
+### See a request's trace
+
+With the Aspire dashboard running, open http://localhost:18888 and choose *Traces*. A guest booking, for example,
+shows the request, the `BookAsGuest` command inside it, its SQL commands, and the verification email sent from the
+outbox. *Structured* lists the logs, each linked to its trace, and *Metrics* shows `rendivo.use_case.duration`,
+`rendivo.outbox.messages`, `rendivo.outbox.lag`, and `rendivo.lock.wait` (OBS-001 to OBS-003 in the specification).
+Every error response has a `traceId`; the part after `00-` and before the next `-` is the trace ID to search for.
+Health checks aren't traced.
 
 ## 5. Run the tests
 
@@ -263,6 +273,7 @@ Once pushed, open a pull request to `main`. CI builds, runs every test with SQL 
 | `Connection string 'Rendivo' is not configured` on startup | Run with the Development environment. `dotnet run --project src/Rendivo.Api` does this through its launch profile. |
 | `Jwt:SigningKey must be at least 32 bytes` on startup | You're running outside Development, which has no signing key. Set `Jwt__SigningKey` to a secret of at least 32 bytes, or run in Development. |
 | `Outbox:PayloadKey must be 32 bytes in base64` on startup | You're running outside Development, which has no outbox key. Set `Outbox__PayloadKey` to 32 random bytes in base64, for example from `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` in PowerShell, or run in Development. |
+| Nothing appears in the Aspire dashboard | Start it (`docker compose up -d aspire-dashboard`), then send a request; traces arrive within seconds. Option B sends to it inside Docker; options A and C send to `localhost:4317`. Without a dashboard the API runs normally and its telemetry is dropped. To turn exporting off, set `OTEL_EXPORTER_OTLP_ENDPOINT` to an empty value. |
 | An email didn't arrive in Mailpit | It's retried until sent (NTF-003): start Mailpit and it arrives within seconds to minutes. `Couldn't send outbox message` warnings in the console show each failed attempt. |
 | `NU1507: There are N package sources defined` | Something removed `<clear />` or added a source in `nuget.config`. Restore it to nuget.org only. |
 | Restore hangs or tries to reach a feed that isn't nuget.org | Same as above: check `dotnet nuget list source --configfile nuget.config`. |

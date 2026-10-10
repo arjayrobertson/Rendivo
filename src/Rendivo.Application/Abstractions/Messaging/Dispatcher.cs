@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Rendivo.Application.Abstractions.Telemetry;
 using Rendivo.Application.Abstractions.Validation;
 using Rendivo.Domain.Common;
 
@@ -9,9 +11,13 @@ namespace Rendivo.Application.Abstractions.Messaging;
 /// <summary>
 /// Finds the handler for a request's runtime type through a small invoker that is built once per request type,
 /// so the call site stays <c>dispatcher.Send(new RegisterTenantCommand(...))</c> with the response type inferred.
+/// Each command and query is a span, and its duration and outcome a metric (OBS-001, OBS-003).
 /// </summary>
-internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
+internal sealed class Dispatcher(IServiceProvider services, RendivoMetrics metrics) : IDispatcher
 {
+    private const string CommandKind = "command";
+    private const string QueryKind = "query";
+
     public Task<Result<TResponse>> Send<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -20,7 +26,7 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
             command.GetType(),
             static type => Invokers<TResponse>.Create(typeof(CommandInvoker<,>), type));
 
-        return invoker.Invoke(command, services, cancellationToken);
+        return TraceAsync(command, CommandKind, invoker, cancellationToken);
     }
 
     public Task<Result<TResponse>> Query<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default)
@@ -31,7 +37,52 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
             query.GetType(),
             static type => Invokers<TResponse>.Create(typeof(QueryInvoker<,>), type));
 
-        return invoker.Invoke(query, services, cancellationToken);
+        return TraceAsync(query, QueryKind, invoker, cancellationToken);
+    }
+
+    /// <summary>The use case's name without its suffix, such as <c>BookAsGuest</c> for <c>BookAsGuestCommand</c>.</summary>
+    private static string UseCaseName(Type requestType)
+    {
+        var name = requestType.Name;
+        foreach (var suffix in (ReadOnlySpan<string>)["Command", "Query"])
+        {
+            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return name[..^suffix.Length];
+            }
+        }
+
+        return name;
+    }
+
+    private async Task<Result<TResponse>> TraceAsync<TResponse>(
+        object request,
+        string kind,
+        RequestInvoker<TResponse> invoker,
+        CancellationToken cancellationToken)
+    {
+        var useCase = UseCaseName(request.GetType());
+        using var activity = RendivoTelemetry.ActivitySource.StartActivity(useCase);
+        activity?.SetTag(RendivoTelemetry.Attributes.UseCase, useCase);
+        activity?.SetTag(RendivoTelemetry.Attributes.UseCaseKind, kind);
+        var startedAt = Stopwatch.GetTimestamp();
+        try
+        {
+            var result = await invoker.Invoke(request, services, cancellationToken);
+
+            // An expected failure, such as a slot that was just taken, is an outcome rather than an error.
+            activity?.SetTag(RendivoTelemetry.Attributes.ErrorType, result.Error?.Code);
+            metrics.RecordUseCase(useCase, kind, Stopwatch.GetElapsedTime(startedAt), result.Error?.Code);
+            return result;
+        }
+        catch (Exception exception)
+        {
+            var errorType = exception.GetType().FullName;
+            activity?.SetTag(RendivoTelemetry.Attributes.ErrorType, errorType);
+            activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
+            metrics.RecordUseCase(useCase, kind, Stopwatch.GetElapsedTime(startedAt), errorType);
+            throw;
+        }
     }
 
     private static async Task<ValidationError?> ValidateAsync<TRequest>(

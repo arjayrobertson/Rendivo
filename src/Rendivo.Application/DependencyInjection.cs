@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Rendivo.Application.Abstractions.Messaging;
+using Rendivo.Application.Abstractions.Telemetry;
 using Rendivo.Application.Auth;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Verification;
@@ -15,6 +16,9 @@ public static class DependencyInjection
         var assembly = typeof(DependencyInjection).Assembly;
 
         services.AddScoped<IDispatcher, Dispatcher>();
+
+        // The host provides the IMeterFactory (OBS-003).
+        services.AddSingleton<RendivoMetrics>();
         services.AddScoped<SessionIssuer>();
         services.AddScoped<BookingSchedule>();
         services.AddScoped<BookingTargets>();

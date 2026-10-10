@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Rendivo.Application.Abstractions.Authentication;
 using Rendivo.Application.Abstractions.Messaging;
+using Rendivo.Application.Abstractions.Telemetry;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Domain.Common;
 using Rendivo.Domain.Tenants;
@@ -83,6 +85,7 @@ internal sealed class DomainEventDispatcher(IServiceScopeFactory scopeFactory)
         if (domainEvent is ITenantOwned owned)
         {
             scope.ServiceProvider.GetRequiredService<ITenantSelector>().Use(owned.TenantId);
+            Activity.Current?.SetTag(RendivoTelemetry.Attributes.TenantId, owned.TenantId);
         }
 
         var eventType = domainEvent.GetType();

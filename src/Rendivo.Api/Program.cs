@@ -5,6 +5,7 @@ using Rendivo.Api.Catalog;
 using Rendivo.Api.Customers;
 using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
+using Rendivo.Api.Observability;
 using Rendivo.Api.OpenApi;
 using Rendivo.Api.Platform;
 using Rendivo.Api.Scheduling;
@@ -18,9 +19,13 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSerilog((services, logger) => logger
-    .ReadFrom.Configuration(builder.Configuration)
-    .ReadFrom.Services(services));
+// Serilog also hands each event to OpenTelemetry, which exports it with the trace it belongs to (OBS-001).
+builder.Services.AddSerilog(
+    (services, logger) => logger
+        .ReadFrom.Configuration(builder.Configuration)
+        .ReadFrom.Services(services),
+    writeToProviders: true);
+builder.AddRendivoTelemetry();
 
 builder.Services.AddRendivoProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -42,7 +47,11 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-app.UseSerilogRequestLogging();
+
+// The host's own logger, which hands events to its OpenTelemetry provider, rather than the static one, which belongs
+// to whichever host started last (tests start several).
+app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+app.UseTenantOnRequestSpan();
 app.UseAuthentication();
 app.UseAuthorization();
 

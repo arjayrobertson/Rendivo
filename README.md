@@ -7,8 +7,9 @@
 **Rendivo — booked for you.** A multi-tenant booking platform for small service businesses such as clinics,
 dental offices, and salons.
 
-> **Status:** Phase 1, the core booking MVP, is built: tenancy and identity, services and schedules, availability,
-> booking by owners and staff, and self-booking by customers and guests. Phase 2 adds reliability and events. See the
+> **Status:** Phases 1 and 2 are built. Phase 1, the core booking MVP: tenancy and identity, services and schedules,
+> availability, booking by owners and staff, and self-booking by customers and guests. Phase 2, reliability and
+> events: an outbox, domain events, appointment history, reminders, account linking, and OpenTelemetry. See the
 > [plan](docs/planning/rendivo-planning-thread.md) and the [specification](docs/specification.md).
 
 ## What works today
@@ -43,6 +44,10 @@ dental offices, and salons.
   customer's account when they register: at that business by default, or at every business by configuration.
 - **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
   the background when the mail server fails, until they're sent or no longer useful. Waiting emails are encrypted.
+- **Observability** with OpenTelemetry: each request is one trace through its commands, SQL, and emails, and an email
+  retried later links back to the request that saved it. Metrics cover commands by outcome, outbox lag, and booking
+  lock waits; logs carry their trace; error responses carry a `traceId`. Telemetry holds no personal data, and a test
+  checks a guest's whole journey for it.
 
 ### Concurrency, tested
 
@@ -68,9 +73,10 @@ refuse cross-tenant references, and tests cover each layer.
 - .NET 10, ASP.NET Core Minimal APIs, Clean Architecture with a custom command/query dispatcher
 - SQL Server, EF Core 10 (migrations, named query filters for tenant isolation)
 - JWT bearer authentication, FluentValidation
-- Serilog, RFC 7807 Problem Details with a stable error `code`, health checks, OpenAPI with Scalar
+- OpenTelemetry (traces, metrics, logs over OTLP), Serilog, RFC 7807 Problem Details with a stable error `code`,
+  health checks, OpenAPI with Scalar
 - xUnit v3, Shouldly, Testcontainers, NetArchTest
-- Docker Compose (SQL Server, Mailpit), GitHub Actions
+- Docker Compose (SQL Server, Mailpit, Aspire dashboard), GitHub Actions
 
 ## Run locally
 
@@ -85,6 +91,7 @@ docker compose up --build
 | API reference (Scalar) | http://localhost:8080/scalar |
 | Readiness | http://localhost:8080/health/ready |
 | Mailpit (test inbox) | http://localhost:8025 |
+| Aspire dashboard (traces, metrics, logs) | http://localhost:18888 |
 
 The SQL Server `sa` password defaults to a development value; set `MSSQL_SA_PASSWORD` to override it.
 
@@ -93,11 +100,11 @@ The SQL Server `sa` password defaults to a development value; set `MSSQL_SA_PASS
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). Start the dependencies, then the API:
 
 ```bash
-docker compose up -d sqlserver mailpit
+docker compose up -d sqlserver mailpit aspire-dashboard
 dotnet run --project src/Rendivo.Api
 ```
 
-The API reference opens at http://localhost:5005/scalar.
+The API reference opens at http://localhost:5005/scalar, and the API sends its telemetry to the dashboard.
 
 ### Tests
 

@@ -20,7 +20,8 @@ For the general guide, including running with Docker, see [CONTRIBUTING.md](../C
 | API running, without a database | ✅ | [Step 3](#step-3-run-the-api-without-a-database) |
 | API running against a real SQL Server | ✅ with LocalDB | [Step 4](#step-4-run-the-api-against-sql-server-localdb) |
 | Docker image and `docker compose` stack | ❌ | Only in CI |
-| Email (Mailpit) | ❌ | Needs Docker; no feature sends email yet |
+| Email (Mailpit) | ❌ | Needs Docker; in Development the API console logs each email's text while it retries |
+| Telemetry (Aspire dashboard) | ❌ | Needs Docker; the API runs normally and drops its telemetry. The tests check it in memory |
 
 **Automated tests that need SQL Server start a Docker container by default** (Testcontainers). Without Docker they
 are *skipped*, so a plain local run doesn't prove the database-backed behavior. Setting `RENDIVO_TEST_SQL_SERVER`

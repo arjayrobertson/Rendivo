@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Rendivo.Infrastructure.Outbox;
@@ -36,6 +37,7 @@ internal sealed class OutboxWriter(OutboxPayloadProtector protector, TimeProvide
             NextAttemptAtUtc = dueAtUtc ?? nowUtc + OutboxSender.Lease,
             ExpiresAtUtc = expiresAtUtc,
             Status = OutboxMessageStatus.Pending,
+            TraceParent = Activity.Current is { IdFormat: ActivityIdFormat.W3C } current ? current.Id : null,
         };
     }
 
