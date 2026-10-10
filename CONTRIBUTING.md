@@ -263,7 +263,8 @@ Then go through the checklist:
 - [ ] `git config user.email` shows the identity you want in the public history.
 - [ ] Only intended files are staged: `git status`, and no `bin/`, `obj/`, or `TestResults/`.
 
-Once pushed, open a pull request to `main`. CI builds, runs every test with SQL Server, and starts the Docker Compose stack.
+Once pushed, open a pull request to `main`. CI builds, runs every test with SQL Server, starts the Docker Compose stack, and books as a guest
+through it: the email must reach Mailpit and the Aspire dashboard must be up (`.github/scripts/smoke-test.sh`).
 
 ## 7. Troubleshooting
 

@@ -222,7 +222,8 @@ Push your branch and open a pull request to `main`. CI then does what this machi
 
 - runs every test, including those that need SQL Server, with `skipped: 0` expected for them
 - builds the Docker image
-- starts the `docker compose` stack and checks `/health/ready`
+- starts the `docker compose` stack, checks `/health/ready`, and books as a guest through it: the verification email
+  must reach Mailpit, and the Aspire dashboard must be up
 
 A change that touches the database, the Dockerfile, or `docker-compose.yml` is verified only once CI passes.
 
