@@ -7,7 +7,7 @@ error codes, defaults, and open questions.
 - **Use it to write guides.** Section 1.4 maps each audience to the sections their guide is built from.
 - **Why decisions were made** is recorded in [planning/rendivo-planning-thread.md](planning/rendivo-planning-thread.md). This document only says *what* the system does.
 
-**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3B (availability caching): Phases 1 and 2 are complete, Phase 3 is under way
+**Last updated:** 2026-10-10 · **Implemented through:** Milestone 3C (dashboard statistics): Phases 1 and 2 are complete, Phase 3 is under way
 
 ---
 
@@ -72,7 +72,7 @@ Update it **in the same commit or pull request as the code change**, never after
 |---|---|---|
 | Customer guide | People booking appointments, guests and registered | § 5 (Customer features), § 6.6, § 6.7, § 6.8, and the *User message* column of § 8 |
 | Staff guide | Staff members | § 3, § 5 (Staff features), § 6.4, § 6.8, § 6.11 |
-| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11 |
+| Owner / admin guide | Business owners and admins | § 3, § 4, § 5 (Owner features), § 6.3–§ 6.8, § 6.11, § 6.12, § 6.15 |
 | Platform admin guide | Rendivo operators | § 5 (Platform and Operations features), § 6.1, § 6.2, § 6.13, § 6.14, § 9.2 |
 | Developer onboarding | New contributors | Whole document, plus the planning thread |
 
@@ -146,6 +146,7 @@ There is no Manager role between Owner and Staff in Phase 1 (Q-11). It will be r
 | View, add, and remove time off (schedule exceptions) | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View an appointment's history | ✅ | 🔸 | ❌ | ❌ | ❌ |
 | View customers, with their completed appointments and no-shows | ✅ | ❌ | ❌ | ❌ | ❌ |
+| View the business's statistics (dashboard) | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View all tenant appointments | ✅ | ❌ | ❌ | ❌ | ❌ |
 | View appointments | ✅ | 🔸 | 🔸 once their email is verified | 🔸 via link | ❌ |
 | View available slots | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -201,7 +202,7 @@ validation error rather than a 0.
 | F-022 | Manage staff and the services they offer | Owner | 1B | Implemented | `SVC-005`–`SVC-008` |
 | F-023 | Set staff working hours | Owner | 1B | Implemented | `SCH-001`–`SCH-003` |
 | F-024 | View all appointments | Owner | 1D | Implemented | — |
-| F-025 | Dashboard statistics | Owner | 3 | Planned | — |
+| F-025 | Dashboard statistics: appointments per day, no-show rate, revenue, and the busiest staff | Owner | 3C | Implemented | `DSH-001`–`DSH-003` |
 | F-026 | Invite staff members to sign in | Owner, Staff | 1B | Implemented | `AUTH-011`, `CON-006` |
 | F-027 | View an appointment's history | Owner, Staff | 2B | Implemented | `HIS-001`–`HIS-003` |
 | F-028 | View customers, with their completed appointments and no-shows | Owner | 2D | Implemented | `CUS-001` |
@@ -403,6 +404,14 @@ validation error rather than a 0.
 | LIM-001 | Requests to endpoints that don't need sign-in are limited per client IP address: at most 120 a minute to all of them together, by default (§ 9.2). Health checks, the API's documentation, and endpoints that need sign-in aren't limited. | 3A | Implemented |
 | LIM-002 | Signing in and creating accounts (signing in, registering a business, creating a customer account, and accepting a staff invitation) are limited more tightly, and counted apart from `LIM-001`: at most 10 a minute per client IP address, by default, since each checks or sets a password. | 3A | Implemented |
 | LIM-003 | A request over a limit is refused with `RateLimited` (429) and does nothing; `Retry-After` gives the seconds to wait. A limit counts the requests of the last window, which slides in sixths of it. | 3A | Implemented |
+
+### 6.15 Dashboard (DSH)
+
+| ID | Rule | Phase | Status |
+|---|---|---|---|
+| DSH-001 | Owners see the business's statistics for a period of local dates: the 30 days ending today by default, or the 30 days from or to one date given, and at most 366 days (`Validation`). Each appointment counts on the local date it starts. They're counted from the appointments when asked for, so they're always current. Staff and customers can't see them (`Auth.Forbidden`). | 3C | Implemented |
+| DSH-002 | *Booked* appointments are confirmed, completed, and no-show ones; pending, cancelled, and expired bookings are counted apart. Each date of the period shows its booked, completed, no-show, and cancelled appointments. The totals add pending bookings, late cancellations (`BKG-010`), expired bookings, the no-show rate (no-shows out of completed appointments and no-shows, to three decimal places; none when there are neither), and completed revenue (the prices of completed appointments as booked, `BKG-008`). | 3C | Implemented |
+| DSH-003 | Staff members with booked appointments in the period are listed busiest first: by booked hours (the services' durations, without buffers), then by booked appointments, then by name, each with their completed appointments and no-shows. | 3C | Implemented |
 
 ## 7. Concurrency guarantees
 
@@ -611,6 +620,7 @@ Newest first. One line per change, naming the rule, feature, or question IDs.
 
 | Date | Change |
 |---|---|
+| 2026-10-10 | Milestone 3C implemented: F-025 (dashboard statistics) and new DSH-001 to DSH-003; § 3.2 permission to view the statistics. |
 | 2026-10-10 | Milestone 3B implemented: new AVL-008 (availability is cached for up to a minute and cleared by every change it depends on), added to F-040; § 9.2 `Availability:CacheDuration`; § 10 limitation for several instances. |
 | 2026-10-10 | Milestone 3A implemented, starting Phase 3: new F-061 and LIM-001 to LIM-003 (rate limits per IP address on endpoints that don't need sign-in, tighter for signing in and creating accounts); § 8 `RateLimited` for rate limits; § 9.1 and § 9.2 the limits and their settings; § 10 limitations for several instances and signed-in endpoints, replacing the one for sign-in. Opened Q-14 (payment provider) and Q-15 (deposit amounts and refunds) for 3D. |
 | 2026-10-10 | Milestone 2E implemented, completing Phase 2: new F-060 and OBS-001 to OBS-005 (traces, metrics, and logs through OpenTelemetry, with outbox messages linked to the requests that saved them, no personal data, and `traceId` in error responses); new glossary term *Trace*; § 9.2 `OTEL_` settings; § 8 notes `traceId`; § 10 limitations for sampling and other systems' error messages. |

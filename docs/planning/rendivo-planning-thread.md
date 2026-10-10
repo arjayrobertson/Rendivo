@@ -33,6 +33,7 @@
 | 2026-10-10 | Milestone 2E built: traces, metrics, and logs through OpenTelemetry. Phase 2 is complete. Added decisions #88–#94. |
 | 2026-10-10 | Phase 2 merged (pull requests #7 and #8) and tagged `v0.2`. Phase 3 split into milestones 3A–3E; 3A built: rate limits. Added decisions #95–#96. |
 | 2026-10-10 | Milestone 3B built: availability caching with `HybridCache`. Added decisions #97–#98. |
+| 2026-10-10 | Milestone 3C built: owners' dashboard statistics. Added decision #99. |
 
 ---
 
@@ -156,6 +157,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 96 | Rate limits (LIM) | ASP.NET Core's rate limiter, partitioned by client IP address, with sliding windows of six segments, so a burst at a window's edge can't double a limit. Endpoints name a policy (`public` or `accounts`), checked by a test, rather than a global limiter that would also count health probes and signed-in users. Counted in memory by each instance: unlike the code send limits (#61), a few extra requests across instances are harmless, and the database stays out of every public request. 120 a minute for public endpoints allows a booking page's browsing; 10 a minute for signing in and account creation stops password guessing. | Decided 2026-10-10 |
 | 97 | Availability caching (AVL-008) | `HybridCache`, in memory on each instance, keeps what availability reads from the database (settings, service, staff member, time off, active appointments) per service, staff member, and date; slots are worked out from it on each request, so the lead time, the booking window, and pending bookings that expire never go stale. Errors such as an inactive service are cached too. Entries carry tags for the tenant, the service, and the staff member, and saving a change to any of those records clears them. One minute by default (`Availability:CacheDuration`), which bounds how long another instance shows old slots; booking reads the database, so a stale slot can't be double-booked. Chosen over caching the response, which would go stale as time passes, and over a distributed cache (Redis), one more service to run for a few database reads. | Decided 2026-10-10 |
 | 98 | Clearing the cache on commit | The database context works out from its change tracker which tags a save makes stale, and clears them once the change is committed: straight after a save, or after the transaction it was part of commits (`IUnitOfWork.InTransactionAsync`); a rollback clears nothing. Earlier, a request could cache the old data again before the commit. Chosen over clearing from each command or from domain events: no command can forget it, and owners' changes to hours or services raise no events. HybridCache runs a loader without the caller's execution context, so the loader is run in it, keeping its database commands in the request's trace. | Decided 2026-10-10 |
+| 99 | Dashboard statistics (F-025) | `GET /dashboard` for owners, over local dates (30 days ending today by default, at most 366). Counted from the appointments when asked for, as the no-show counts are (#86): a small business has hundreds of appointments a month, and nothing to keep in step. The period's appointments are read once and counted in memory by a pure function, since grouping by local date needs the tenant's IANA time zone, which SQL Server's `AT TIME ZONE` doesn't know. *Booked* excludes pending, cancelled, and expired bookings, which are counted apart; the no-show rate is out of appointments with an outcome, so future ones don't dilute it. | Decided 2026-10-10 |
 
 ---
 
@@ -341,6 +343,12 @@ deployment.
   member, cancellations, hours, time off, settings, and deactivating the service each clearing it at once, and pending
   bookings expiring while cached.
 
+#### 3C — Dashboard statistics — built 2026-10-10
+- `GET /dashboard` for owners: totals with the no-show rate and completed revenue, each date's appointments, and staff
+  members by booked hours (F-025, DSH-001–DSH-003, #99).
+- Tests: the counting rules, including local dates across UTC midnight; a period with completed, booked, and cancelled
+  appointments, another business's not counted; the default period; the limits on a period; and staff refused.
+
 #### Phase 3 scope
 - Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
 - Availability caching with `HybridCache`, invalidated on booking changes.
@@ -516,7 +524,7 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 8. ~~Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end, and tag the release.~~ Done
    2026-10-10: pull requests #7 and #8, tag `v0.2`. CI's Compose smoke test now books as a guest and waits for the
    email in Mailpit, and checks the Aspire dashboard is up.
-9. Phase 3 in milestones (#95). 3A (rate limits) and 3B (availability caching) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
+9. Phase 3 in milestones (#95). 3A (rate limits), 3B (availability caching), and 3C (dashboard statistics) built 2026-10-10. Answer Q-14 (payment provider) and Q-15 (deposit
    amounts and refunds) before 3D, and choose the Azure subscription and budget before 3E.
 
 ---

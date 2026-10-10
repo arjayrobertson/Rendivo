@@ -10,7 +10,7 @@ dental offices, and salons.
 > **Status:** Phases 1 and 2 are built. Phase 1, the core booking MVP: tenancy and identity, services and schedules,
 > availability, booking by owners and staff, and self-booking by customers and guests. Phase 2, reliability and
 > events: an outbox, domain events, appointment history, reminders, account linking, and OpenTelemetry. Phase 3,
-> product polish, has started with rate limits and availability caching. See the [plan](docs/planning/rendivo-planning-thread.md) and the
+> product polish, has added rate limits, availability caching, and an owner dashboard. See the [plan](docs/planning/rendivo-planning-thread.md) and the
 > [specification](docs/specification.md).
 
 ## What works today
@@ -45,6 +45,8 @@ dental offices, and salons.
   arrives twice.
 - **Reminders** a day before each confirmed appointment, sent once even if it's moved or the reminder is retried, and
   never for a cancelled one. Pending bookings that aren't confirmed in time become `Expired`.
+- **Dashboard** for owners: appointments per day, the no-show rate, completed revenue, and the busiest staff, for any
+  period of up to a year.
 - **Customer records** for owners, with each customer's completed appointments and no-shows. Guest bookings join a
   customer's account when they register: at that business by default, or at every business by configuration.
 - **Reliable email**: emails are saved in an outbox with the change they report, sent straight away, and retried in
