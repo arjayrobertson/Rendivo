@@ -22,6 +22,9 @@ public static class RendivoTelemetry
 
         public const string TenantId = "rendivo.tenant.id";
 
+        /// <summary>Whether a cached copy answered, such as availability's (AVL-008).</summary>
+        public const string CacheHit = "rendivo.cache.hit";
+
         /// <summary>A command or query, such as <c>BookAsGuest</c>.</summary>
         public const string UseCase = "rendivo.use_case";
 

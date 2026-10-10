@@ -10,11 +10,13 @@ using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
 using Rendivo.Application.Customers;
+using Rendivo.Application.Scheduling;
 using Rendivo.Application.Staff;
 using Rendivo.Application.Tenants;
 using Rendivo.Application.Users;
 using Rendivo.Application.Verification;
 using Rendivo.Infrastructure.Authentication;
+using Rendivo.Infrastructure.Caching;
 using Rendivo.Infrastructure.Database;
 using Rendivo.Infrastructure.Health;
 using Rendivo.Infrastructure.Notifications;
@@ -42,7 +44,8 @@ public static class DependencyInjection
         services.AddScoped(provider => new RendivoDbContext(
             provider.GetRequiredService<DbContextOptions<RendivoDbContext>>(),
             provider.GetRequiredService<ITenantContext>(),
-            provider.GetRequiredService<DomainEventOutbox>()));
+            provider.GetRequiredService<DomainEventOutbox>(),
+            provider.GetRequiredService<CacheInvalidation>()));
         services.AddDbContext<RendivoDbContext>(options => options.UseSqlServer(connectionString));
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<RendivoDbContext>());
         services.AddScoped<ITenantRepository, TenantRepository>();
@@ -63,6 +66,14 @@ public static class DependencyInjection
             .Validate(customers => Enum.IsDefined(customers.AccountLinking), "Customers:AccountLinking must be PerBusiness or AllBusinesses.")
             .ValidateOnStart();
         services.AddScoped<IBookingLocks, SqlServerBookingLocks>();
+
+        services.AddHybridCache();
+        services.AddOptions<AvailabilityCacheOptions>()
+            .Bind(configuration.GetSection(AvailabilityCacheOptions.SectionName))
+            .Validate(availability => availability.CacheDuration >= TimeSpan.Zero, "Availability:CacheDuration can't be negative.")
+            .ValidateOnStart();
+        services.AddSingleton<IAvailabilityCache, HybridAvailabilityCache>();
+        services.AddScoped<CacheInvalidation>();
 
         var email = configuration.GetSection(EmailOptions.SectionName);
         services.Configure<EmailOptions>(email);

@@ -10,7 +10,7 @@ dental offices, and salons.
 > **Status:** Phases 1 and 2 are built. Phase 1, the core booking MVP: tenancy and identity, services and schedules,
 > availability, booking by owners and staff, and self-booking by customers and guests. Phase 2, reliability and
 > events: an outbox, domain events, appointment history, reminders, account linking, and OpenTelemetry. Phase 3,
-> product polish, has started with rate limits. See the [plan](docs/planning/rendivo-planning-thread.md) and the
+> product polish, has started with rate limits and availability caching. See the [plan](docs/planning/rendivo-planning-thread.md) and the
 > [specification](docs/specification.md).
 
 ## What works today
@@ -34,6 +34,8 @@ dental offices, and salons.
 - **Customer accounts** at a business: customers book for themselves, confirmed straight away once their email is verified,
   and see, cancel, and reschedule their bookings.
 - **Manage links**: the confirmation email links to the booking, so guests can cancel or reschedule without an account.
+- **Availability caching**: what slots are worked out from is cached for a minute, so a busy booking page costs the
+  database little, and every change it depends on clears it once committed.
 - **Rate limits** per IP address on every endpoint that doesn't need sign-in, and tighter ones on signing in and
   creating accounts, with `Retry-After` on a refusal.
 - **Code limits**: codes are hashed, used once, expire in 10 minutes, and stop after 5 wrong tries; at most 3 are sent

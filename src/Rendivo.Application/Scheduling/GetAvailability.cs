@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using FluentValidation;
 using Rendivo.Application.Abstractions.Messaging;
+using Rendivo.Application.Abstractions.Telemetry;
 using Rendivo.Application.Abstractions.Tenancy;
 using Rendivo.Application.Booking;
 using Rendivo.Application.Catalog;
@@ -42,6 +44,10 @@ internal sealed class GetAvailabilityQueryValidator : AbstractValidator<GetAvail
     }
 }
 
+/// <summary>
+/// Reads what decides the slots through <see cref="IAvailabilityCache"/> (AVL-008), then works them out for the
+/// current time.
+/// </summary>
 internal sealed class GetAvailabilityQueryHandler(
     ITenantContext tenantContext,
     ITenantRepository tenants,
@@ -49,77 +55,108 @@ internal sealed class GetAvailabilityQueryHandler(
     IStaffMemberRepository staff,
     IScheduleExceptionRepository timeOff,
     IAppointmentRepository appointments,
+    IAvailabilityCache cache,
     TimeProvider timeProvider) : IQueryHandler<GetAvailabilityQuery, AvailabilityResponse>
 {
+    private static readonly Dictionary<string, Error> Errors = new[]
+    {
+        TenantErrors.NotFound, ServiceErrors.NotFound, StaffErrors.NotFound, BookingErrors.ServiceNotOffered,
+    }.ToDictionary(error => error.Code);
+
     public async Task<Result<AvailabilityResponse>> Handle(GetAvailabilityQuery query, CancellationToken cancellationToken)
     {
-        var tenant = await tenants.GetByIdAsync(tenantContext.RequiredTenantId(), cancellationToken);
-        var service = await services.GetByIdAsync(query.ServiceId!.Value, cancellationToken);
-        var staffMember = await staff.GetByIdAsync(query.StaffMemberId!.Value, cancellationToken);
+        var key = new AvailabilityKey(tenantContext.RequiredTenantId(), query.ServiceId!.Value, query.StaffMemberId!.Value, query.Date!.Value);
+        var loaded = false;
+        var snapshot = await cache.GetOrLoadAsync(
+            key,
+            token =>
+            {
+                loaded = true;
+                return LoadAsync(key, token);
+            },
+            cancellationToken);
+        Activity.Current?.SetTag(RendivoTelemetry.Attributes.CacheHit, !loaded);
+
+        if (snapshot.ErrorCode is { } code)
+        {
+            return Errors[code];
+        }
+
+        var inputs = snapshot.Inputs!;
+        var slots = inputs.FindSlots(key.Date, timeProvider.GetUtcNow().UtcDateTime);
+
+        return new AvailabilityResponse(
+            inputs.TimeZoneId,
+            key.Date,
+            key.ServiceId,
+            key.StaffMemberId,
+            [.. slots.Select(slot => new SlotResponse(slot.StartUtc, slot.EndUtc))]);
+    }
+
+    private async Task<AvailabilitySnapshot> LoadAsync(AvailabilityKey key, CancellationToken cancellationToken)
+    {
+        var tenant = await tenants.GetByIdAsync(key.TenantId, cancellationToken);
+        var service = await services.GetByIdAsync(key.ServiceId, cancellationToken);
+        var staffMember = await staff.GetByIdAsync(key.StaffMemberId, cancellationToken);
         if (tenant is null)
         {
-            return TenantErrors.NotFound;
+            return AvailabilitySnapshot.Failed(TenantErrors.NotFound);
         }
 
         if (service is null)
         {
-            return ServiceErrors.NotFound;
+            return AvailabilitySnapshot.Failed(ServiceErrors.NotFound);
         }
 
         if (staffMember is null)
         {
-            return StaffErrors.NotFound;
+            return AvailabilitySnapshot.Failed(StaffErrors.NotFound);
         }
 
         // Inactive services and staff aren't shown (SVC-002, SVC-007); staff offer only their services (SVC-006).
         if (!service.IsActive || !staffMember.IsActive || staffMember.Services.All(assignment => assignment.ServiceId != service.Id))
         {
-            return BookingErrors.ServiceNotOffered;
+            return AvailabilitySnapshot.Failed(BookingErrors.ServiceNotOffered);
         }
 
-        var date = query.Date!.Value;
-        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(tenant.TimeZoneId);
-        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var busy = await BusyAroundAsync(staffMember.Id, date, timeZone, service, nowUtc, cancellationToken);
-
-        var slots = Availability.FindSlots(new SlotSearch(
-            date,
-            timeZone,
-            [.. staffMember.WorkingHours.Select(hours => hours.ToRange())],
+        var policy = tenant.BookingPolicy;
+        var busy = await BusyAroundAsync(staffMember.Id, key.Date, TimeZoneInfo.FindSystemTimeZoneById(tenant.TimeZoneId), service, cancellationToken);
+        return new AvailabilitySnapshot(null, new AvailabilityInputs(
+            tenant.TimeZoneId,
+            policy.LeadTime,
+            policy.BookingWindow,
+            policy.CancellationDeadline,
+            policy.MaxGuestBookingsPerDay,
+            policy.SlotInterval,
             service.Duration,
             service.Buffer,
-            tenant.BookingPolicy,
-            busy,
-            nowUtc));
-
-        return new AvailabilityResponse(
-            tenant.TimeZoneId,
-            date,
-            service.Id,
-            staffMember.Id,
-            [.. slots.Select(slot => new SlotResponse(slot.StartUtc, slot.EndUtc))]);
+            [.. staffMember.WorkingHours.Select(hours => hours.ToRange()).Select(range => new CachedWorkingHours(range.Day, range.Start, range.End))],
+            busy));
     }
 
     // Time off and active appointments that could overlap a slot on the date: from the day's start to its end plus
     // the longest a slot can run past it (AVL-003). Appointments block until their buffer ends.
-    private async Task<IReadOnlyCollection<BusyPeriod>> BusyAroundAsync(
+    private async Task<IReadOnlyList<CachedBusyPeriod>> BusyAroundAsync(
         Guid staffMemberId,
         DateOnly date,
         TimeZoneInfo timeZone,
         Service service,
-        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         var dayStartUtc = LocalTime.BoundaryToUtc(date.ToDateTime(TimeOnly.MinValue), timeZone);
         var dayEndUtc = LocalTime.BoundaryToUtc(date.AddDays(1).ToDateTime(TimeOnly.MinValue), timeZone);
         var windowEndUtc = dayEndUtc + service.Duration + service.Buffer;
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         var exceptions = await timeOff.ListOverlappingAsync(staffMemberId, dayStartUtc, windowEndUtc, cancellationToken);
         var booked = await appointments.ListActiveOverlappingAsync(staffMemberId, dayStartUtc, windowEndUtc, nowUtc, cancellationToken);
 
         return
         [
-            .. exceptions.Select(exception => new BusyPeriod(exception.StartUtc, exception.EndUtc)),
-            .. booked.Select(appointment => new BusyPeriod(appointment.StartUtc, appointment.BlockedUntilUtc)),
+            .. exceptions.Select(exception => new CachedBusyPeriod(exception.StartUtc, exception.EndUtc, null)),
+            .. booked.Select(appointment => new CachedBusyPeriod(
+                appointment.StartUtc,
+                appointment.BlockedUntilUtc,
+                appointment.Status == AppointmentStatus.Pending ? appointment.PendingExpiresAtUtc : null)),
         ];
     }
 }

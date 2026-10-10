@@ -13,6 +13,7 @@ using Rendivo.Domain.Staff;
 using Rendivo.Domain.Tenants;
 using Rendivo.Domain.Users;
 using Rendivo.Domain.Verification;
+using Rendivo.Infrastructure.Caching;
 using Rendivo.Infrastructure.Outbox;
 
 namespace Rendivo.Infrastructure.Database;
@@ -24,6 +25,7 @@ namespace Rendivo.Infrastructure.Database;
 /// <remarks>
 /// Saving also moves the domain events of the entities saved into the outbox, in the same transaction (HIS-002), when
 /// the context has a <see cref="DomainEventOutbox"/>: contexts created outside dependency injection, as in tests, don't.
+/// Once the changes are committed, it clears the availability snapshots they made stale (AVL-008).
 /// </remarks>
 public sealed class RendivoDbContext : DbContext, IUnitOfWork
 {
@@ -35,17 +37,23 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
 
     private readonly ITenantContext _tenantContext;
     private readonly DomainEventOutbox? _domainEvents;
+    private readonly CacheInvalidation? _cacheInvalidation;
 
     public RendivoDbContext(DbContextOptions<RendivoDbContext> options, ITenantContext tenantContext)
-        : this(options, tenantContext, domainEvents: null)
+        : this(options, tenantContext, domainEvents: null, cacheInvalidation: null)
     {
     }
 
-    internal RendivoDbContext(DbContextOptions<RendivoDbContext> options, ITenantContext tenantContext, DomainEventOutbox? domainEvents)
+    internal RendivoDbContext(
+        DbContextOptions<RendivoDbContext> options,
+        ITenantContext tenantContext,
+        DomainEventOutbox? domainEvents,
+        CacheInvalidation? cacheInvalidation)
         : base(options)
     {
         _tenantContext = tenantContext;
         _domainEvents = domainEvents;
+        _cacheInvalidation = cacheInvalidation;
     }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
@@ -92,23 +100,40 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
 
         // Disposing without committing rolls back, including when the work throws.
         await using var transaction = await Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        var result = await work(cancellationToken);
-        if (result.IsSuccess)
+        try
         {
-            await transaction.CommitAsync(cancellationToken);
-        }
+            var result = await work(cancellationToken);
+            if (!result.IsSuccess)
+            {
+                _cacheInvalidation?.RolledBack();
+                return result;
+            }
 
-        return result;
+            await transaction.CommitAsync(cancellationToken);
+            if (_cacheInvalidation is not null)
+            {
+                await _cacheInvalidation.CommittedAsync();
+            }
+
+            return result;
+        }
+        catch
+        {
+            _cacheInvalidation?.RolledBack();
+            throw;
+        }
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         EnsureChangesStayInTenant();
         var events = AddDomainEventsToOutbox();
+        var staleTags = CacheTags.OfChanges(ChangeTracker).ToList();
         try
         {
             var saved = base.SaveChanges(acceptAllChangesOnSuccess);
             events.Saved();
+            CachesSavedAsync(staleTags).GetAwaiter().GetResult();
             return saved;
         }
         catch
@@ -122,10 +147,12 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
     {
         EnsureChangesStayInTenant();
         var events = AddDomainEventsToOutbox();
+        var staleTags = CacheTags.OfChanges(ChangeTracker).ToList();
         try
         {
             var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
             events.Saved();
+            await CachesSavedAsync(staleTags);
             return saved;
         }
         catch (DbUpdateConcurrencyException exception)
@@ -170,6 +197,18 @@ public sealed class RendivoDbContext : DbContext, IUnitOfWork
                 modelBuilder.Entity(entityType.ClrType).HasQueryFilter(TenantFilter, TenantFilterFor(entityType.ClrType));
             }
         }
+    }
+
+    // AVL-008: snapshots are cleared once the changes are committed, now or when their transaction commits.
+    private Task CachesSavedAsync(IReadOnlyList<string> staleTags)
+    {
+        if (_cacheInvalidation is null || staleTags.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        _cacheInvalidation.Saved(staleTags);
+        return Database.CurrentTransaction is null ? _cacheInvalidation.CommittedAsync() : Task.CompletedTask;
     }
 
     // HIS-002: the events are saved with the change that raised them, and stay on their entities until it is saved.
