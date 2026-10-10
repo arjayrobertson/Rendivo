@@ -2,14 +2,17 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Trace;
 using Rendivo.Infrastructure.Notifications;
 
 namespace Rendivo.Api.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Hosts the API in memory against the given SQL Server connection string. Emails are kept in <see cref="Emails"/>
-/// instead of being sent, and each request gets its own client IP address unless it sets one. <paramref name="settings"/>
-/// override configuration, such as <c>Customers:AccountLinking</c>.
+/// instead of being sent, spans and logs in <see cref="Telemetry"/>, and each request gets its own client IP address
+/// unless it sets one. <paramref name="settings"/> override configuration, such as <c>Customers:AccountLinking</c>.
 /// </summary>
 public sealed class RendivoApiFactory(
     string connectionString,
@@ -29,6 +32,9 @@ public sealed class RendivoApiFactory(
 
     public CapturedEmails Emails { get; } = new();
 
+    /// <summary>The spans and logs the API exports, which would otherwise go to <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>.</summary>
+    public CapturedTelemetry Telemetry { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -47,6 +53,10 @@ public sealed class RendivoApiFactory(
         {
             services.AddSingleton<IEmailTransport>(Emails);
             services.AddSingleton<IStartupFilter, TestClientAddress>();
+            services.ConfigureOpenTelemetryTracerProvider(tracing =>
+                tracing.AddProcessor(new SimpleActivityExportProcessor(Telemetry.CreateSpanExporter())));
+            services.ConfigureOpenTelemetryLoggerProvider(logging =>
+                logging.AddProcessor(new SimpleLogRecordExportProcessor(Telemetry.CreateLogExporter())));
         });
     }
 }

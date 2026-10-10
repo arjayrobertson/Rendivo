@@ -14,6 +14,7 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(message => message.Id).ValueGeneratedNever();
         builder.Property(message => message.Type).HasMaxLength(OutboxMessage.TypeMaxLength);
         builder.Property(message => message.LastError).HasMaxLength(OutboxMessage.LastErrorMaxLength);
+        builder.Property(message => message.TraceParent).HasMaxLength(OutboxMessage.TraceParentMaxLength).IsUnicode(false);
 
         // Senders look for pending messages that are due; the cleanup for processed ones.
         builder.HasIndex(message => message.NextAttemptAtUtc).HasFilter("[Status] = N'Pending'");

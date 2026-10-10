@@ -10,6 +10,9 @@ public sealed class OutboxMessage
 
     public const int LastErrorMaxLength = 2000;
 
+    /// <summary>A W3C <c>traceparent</c> is 55 characters.</summary>
+    public const int TraceParentMaxLength = 55;
+
     public Guid Id { get; init; }
 
     /// <summary>What the payload is, such as <see cref="NotificationOutbox.VerificationCodeType"/>.</summary>
@@ -39,6 +42,12 @@ public sealed class OutboxMessage
 
     /// <summary>When it was sent or abandoned.</summary>
     public DateTime? ProcessedAtUtc { get; set; }
+
+    /// <summary>
+    /// The W3C <c>traceparent</c> of the span that saved it, such as a request's, so sending it later links back to
+    /// that trace (OBS-002). None when nothing was being traced.
+    /// </summary>
+    public string? TraceParent { get; init; }
 }
 
 public enum OutboxMessageStatus

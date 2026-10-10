@@ -30,6 +30,7 @@
 | 2026-10-08 | Milestone 2B built: domain events through the outbox, and appointment history as their first consumer. Added decisions #74–#78. |
 | 2026-10-08 | Milestone 2C built: reminder emails, and pending bookings that expire, both on events scheduled through the outbox. Added decisions #79–#83. |
 | 2026-10-08 | Milestone 2D built: linking customers to accounts, per business or at every business by configuration, and owners' customer list with no-show counts. Added decisions #84–#87. |
+| 2026-10-10 | Milestone 2E built: traces, metrics, and logs through OpenTelemetry. Phase 2 is complete. Added decisions #88–#94. |
 
 ---
 
@@ -142,6 +143,13 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 85 | Linking at every business | Driven by events: verifying an account's email (`AccountEmailVerified`) finds the businesses with an unlinked customer with that email, a query across tenants that returns only their IDs, and publishes a `CustomerAccountLinkDue` for each, which links the customer acting in that business's tenant; a customer verified later (`CustomerEmailVerified`) links to a verified account. A business where the account has another role is skipped. Linking needs the account's email verified, so it never reveals another person's bookings. | Decided 2026-10-08 |
 | 86 | No-show tracking | Owners see each customer's completed appointments and no-shows, through `GET /customers` and `GET /customers/{id}`; nothing acts on them yet. The counts are computed from appointments when read, rather than kept on the customer by events: always correct, with no duplicate-delivery handling, and the appointment index on `(TenantId, CustomerId, StartUtc)` serves them. | Decided 2026-10-08 |
 | 87 | Configuration reference | The specification lists every setting the API reads, with its default (§ 9.2), alongside the defaults and limits (§ 9.1), so operators have one place to look. | Decided 2026-10-08 |
+| 88 | OpenTelemetry (F-060) | The OpenTelemetry .NET SDK in the API, configured by its standard `OTEL_` environment variables and exporting over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so any collector or vendor can receive it. Docker Compose adds the Aspire dashboard, which shows traces, metrics, and logs in one container; Development points at it on `localhost:4317`. Chosen over Jaeger, Prometheus, and Seq together: three containers for a local view. | Decided 2026-10-10 |
+| 89 | Logs through OpenTelemetry | Serilog stays the logging API and the console sink, and hands every event to the OpenTelemetry logger provider (`writeToProviders`), so logs are exported with their trace through the same exporter as traces and metrics. Chosen over `Serilog.Sinks.OpenTelemetry`, which is configured separately. The default console provider is removed, or each line would print twice. Request logs use the host's Serilog logger, not the static one, which belongs to whichever host started last. | Decided 2026-10-10 |
+| 90 | What's traced | ASP.NET Core and SQL Server client instrumentation, and Rendivo's own `ActivitySource`: a span for each command and query, from the dispatcher, and for each outbox attempt. Database commands are traced only inside another span, so the outbox's polling isn't a trace every few seconds; health checks aren't traced. EF Core's own instrumentation is still in beta, and the SQL client's covers the commands. | Decided 2026-10-10 |
+| 91 | Outbox trace context (OBS-002) | An outbox message stores the `traceparent` of the span that saved it. Sent by that request, its span is a child of the request's; sent later, it starts a trace with a link to the saving trace. Chosen over continuing the saving trace, which would stretch a reminder's trace over a day, and as OpenTelemetry's messaging conventions link a consumer to its producer. | Decided 2026-10-10 |
+| 92 | Metrics (OBS-003) | `RendivoMetrics` in Application uses only .NET's `System.Diagnostics.Metrics` through the host's `IMeterFactory`, so Application takes no OpenTelemetry dependency and tests measure one host. Commands and queries are measured by name and error code, which covers booking conflicts and limits without a counter per feature; the outbox's lag is from when a message was due, read as the sender takes it. | Decided 2026-10-10 |
+| 93 | No personal data in telemetry (OBS-004) | Spans and metrics name records by ID only, the SQL client doesn't record parameter values, and ASP.NET Core redacts query string values, which hide manage-link secrets. A test runs a guest's booking, code, and manage link, a customer's registration, and a failed sign-in, and checks every exported span and log for their personal data and secrets. | Decided 2026-10-10 |
+| 94 | Testing telemetry | The test host adds exporters that keep spans and copies of log records in memory. Instrumentation listens to every host in the process, so each test sends its requests with its own `traceparent` and reads only its trace. | Decided 2026-10-10 |
 
 ---
 
@@ -284,6 +292,17 @@ Built in milestones (#67): 2A outbox; 2B domain events, audit trail, and status 
 - Tests: linking in each mode, including a guest verified after the account and an account that is staff elsewhere;
   the counts, searching, and access.
 
+#### 2E — OpenTelemetry — built 2026-10-10
+- Traces, metrics, and logs through the OpenTelemetry SDK, exported over OTLP when an endpoint is set; the Aspire
+  dashboard in Docker Compose shows them locally (F-060, #88).
+- Serilog hands its events to OpenTelemetry, so logs carry their trace (#89).
+- Spans for requests, commands and queries, database commands, and each outbox attempt (#90); a message sent in the
+  background links back to the request that saved it (OBS-002, #91).
+- Metrics for commands and queries by outcome, outbox messages and their lag, and booking lock waits (OBS-003, #92).
+- No personal data in telemetry (OBS-004, #93), and `traceId` in every error response (OBS-005).
+- Tests: a booking's trace from request to email, an email sent in the background linked to its request, the metrics,
+  a guest's whole journey checked for personal data and secrets, and the polling and health checks left out (#94).
+
 #### Phase 2 scope
 - Domain events (`AppointmentBooked`, `AppointmentCancelled`) with the outbox pattern, sent by a hosted background service.
 - Reminder emails from events.
@@ -365,7 +384,8 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 - Custom command/query dispatcher instead of MediatR.
 - Manual mapping or Mapster instead of AutoMapper.
 - FluentValidation for request validation.
-- Serilog for structured logging.
+- Serilog for structured logging, handing its events to OpenTelemetry (#89).
+- OpenTelemetry for traces, metrics, and logs, exported over OTLP (#88).
 - Result pattern for business failures, mapped to Problem Details.
 - Resource-based authorization where access depends on the relationship to the record.
 - ASP.NET Core built-in rate limiter; `HybridCache` in Phase 3.
@@ -390,7 +410,7 @@ SQL Server has no exclusion constraints (unlike PostgreSQL). Options:
 | Appointment | Tenant | StaffMemberId, ServiceId, CustomerId, StartUtc, EndUtc, BlockedUntilUtc, PriceAtBooking, Status, PendingExpiresAtUtc, CancelledAtUtc, IsLateCancellation, IsLateReschedule, CreatedAtUtc, ManageTokenHash, RowVersion. Clustered on `(TenantId, StaffMemberId, StartUtc)` |
 | AppointmentHistoryEntry (2B) | Tenant | Id (the event's), AppointmentId, Kind, Status, StaffMemberId, StartUtc, PreviousStaffMemberId, PreviousStartUtc, IsLate, ByUserId, ByRole, OccurredAtUtc. Clustered on `(TenantId, AppointmentId, OccurredAtUtc)` |
 | AppointmentReminder (2C) | Tenant | AppointmentId, StartUtc, SentAtUtc. Unique `(TenantId, AppointmentId, StartUtc)` |
-| OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc. Filtered index on `NextAttemptAtUtc` for pending messages. |
+| OutboxMessage (2A) | Platform (Infrastructure only) | Type, Payload (encrypted, removed once processed), CreatedAtUtc, NextAttemptAtUtc (also the lease), ExpiresAtUtc, Attempts, LastError, Status (Pending, Sent, Abandoned), ProcessedAtUtc, TraceParent (2E, the W3C trace context that saved it). Filtered index on `NextAttemptAtUtc` for pending messages. |
 
 A guest is a `Customer` with `UserId = null`. Unique index on `Customer (TenantId, NormalizedEmail)`.
 Index on `Appointment (TenantId, StaffMemberId, StartUtc)`.
@@ -400,7 +420,7 @@ WorkingHours, ScheduleException, and StaffInvitation (1B), in migration `Service
 `SlotInterval`; Customer and Appointment (1D), in `Appointments`; VerificationCode, the manage link, and account email
 verification (1E), in `CustomerBooking`; OutboxMessage (2A), in `Outbox`; AppointmentHistoryEntry (2B), in
 `AppointmentHistory`; AppointmentReminder and the `Expired` status (2C), in `RemindersAndExpiry`; the cross-business customer email index
-(2D), in `CustomerLinking`. IDs are version 7 GUIDs
+(2D), in `CustomerLinking`; the outbox message's trace context (2E), in `OutboxTraceContext`. IDs are version 7 GUIDs
 (#31), and references between tenant-owned tables include `TenantId` (#40).
 
 ---
@@ -465,7 +485,9 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 6. Resolve the open questions in `docs/specification.md § 11` as the relevant milestone starts.
 7. Publish Phase 1 ("Stop here and publish" above), then Phase 2. Milestone 2A (the outbox, NTF-003) was built
    2026-10-08, followed the same day by 2B (domain events and appointment history), 2C (reminders and expiry), and 2D
-   (account linking and no-show counts); next is 2E, OpenTelemetry (#67), which completes Phase 2.
+   (account linking and no-show counts), and on 2026-10-10 by 2E (OpenTelemetry), which completes Phase 2.
+8. Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end (Mailpit shows the emails, the
+   Aspire dashboard shows a booking's trace), and tag the release. Phase 3 starts with deposits and rate limiting.
 
 ---
 

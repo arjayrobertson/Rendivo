@@ -51,6 +51,9 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8080/health/ready
           curl --fail --silent --show-error --output /dev/null http://localhost:8080/scalar
 
+      - name: Book as a guest and check the email and the dashboard
+        run: bash .github/scripts/smoke-test.sh
+
       - name: Show logs
         if: failure()
         run: docker compose logs
