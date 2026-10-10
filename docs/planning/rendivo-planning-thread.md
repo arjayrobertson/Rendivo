@@ -35,6 +35,7 @@
 | 2026-10-10 | Milestone 3B built: availability caching with `HybridCache`. Added decisions #97–#98. |
 | 2026-10-10 | Milestone 3C built: owners' dashboard statistics. Added decision #99. |
 | 2026-10-10 | Milestone 3D built: deposits, with a fake payment provider until a real one is chosen. Added decisions #100–#102. |
+| 2026-10-10 | Milestone 3E built: deployment to Azure on its free allowances, ready for an Azure account. Hosting chosen over moving to PostgreSQL. Added decisions #103–#105. |
 
 ---
 
@@ -162,6 +163,9 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 100 | A fake payment provider (Q-14) | Deposits are built against `IPaymentProvider` (checkout, signed notifications, refunds) with a fake implementation until a real provider is chosen. Its checkout is a page of the API whose button sends the notification a real provider would, signed with HMAC-SHA256 like Stripe's (`t=…,v1=…`, at most 5 minutes old), so everything after the checkout runs as it will with a real provider. Its reference carries the business, booking, payment, and amount, as a real provider's metadata would. PayMongo stays the proposed real provider. | Decided 2026-10-10 |
 | 101 | Deposit flow (Q-15) | As proposed: a fixed deposit per service, none for owners' bookings. A booking waits for its code and its deposit separately (`IsAwaitingCode`, `IsAwaitingDeposit`) and is confirmed by whichever comes last, keeping one `Pending` status and its expiry. The `Payment` row is saved with the booking; the checkout is started by a separate request, so no call to the provider happens inside the booking's transaction and locks. | Decided 2026-10-10 |
 | 102 | Payment notifications and refunds | The notification names its business, so the handler acts in that tenant, and takes the booking's confirmation lock, also taken by code attempts: a payment reported many times at once is recorded once, and a code and a payment arriving together confirm the booking once (CON-009). State makes it idempotent: a payment already paid is left as it is. Refunds are a domain event (`DepositRefundDue`) through the outbox, so a provider failure is retried (#75); cancellations decide refunds in a handler of `AppointmentCancelled`, so every way of cancelling is covered. | Decided 2026-10-10 |
+| 103 | Hosting | Azure Container Apps (consumption, 0 to 1 replica) and the Azure SQL Database free offer (serverless, paused rather than billed when its allowance runs out), in Southeast Asia, with a monthly budget alert. The image is in GitHub Container Registry, public, and logs are streamed, so no container registry or Log Analytics workspace bills. Chosen over moving to PostgreSQL for free hosts such as Neon and Render: it keeps SQL Server, which the project showcases (section 1), and its tested locking design, at the cost of a card to verify the Azure account. Scaling to zero means cold starts and background work that waits for the next request. | Decided 2026-10-10 |
+| 104 | Deploy pipeline | A workflow runs after CI passes on `main`, or on demand: it pushes the image, applies `infra/main.bicep` with it, and applies migrations with an EF Core migrations bundle while a firewall rule admits the runner (#32). The new revision takes traffic once `/health/ready`, which needs the migrations, passes. GitHub signs in to Azure with OpenID Connect as a Contributor on the resource group only; production secrets are generated once by `infra/setup.ps1` and kept as repository secrets. Until the setup has run, the workflow does nothing. | Decided 2026-10-10 |
+| 105 | Forwarded headers | `ForwardedHeaders:Enabled` reads the client's address from `X-Forwarded-For`, trusting the one address the proxy added, so rate limits (#96) and code send limits (#61) count per visitor behind Azure's ingress rather than per proxy. Off by default: a client reaching the API directly could claim any address. | Decided 2026-10-10 |
 
 ---
 
@@ -361,6 +365,14 @@ deployment.
   forged, unsigned, and old notifications, ten notifications at once, refunds on time and none when late, a payment
   after expiry refunded, and an unpaid deposit made void.
 
+#### 3E — Azure deployment — built 2026-10-10
+- `infra/main.bicep`: Azure SQL free offer and Container Apps, scaling to zero; `infra/budget.bicep` and
+  `infra/setup.ps1` for the one-time setup (#103).
+- `.github/workflows/deploy.yml`: image, infrastructure, migrations, and a readiness check after each green `main` (#104).
+- `ForwardedHeaders:Enabled`, so limits count per visitor behind the ingress (#105).
+- The runbook is [docs/deployment.md](../deployment.md). Deploying needs an Azure account first.
+- Tests: rate limits per forwarded client address.
+
 #### Phase 3 scope
 - Deposits via PayMongo or Stripe test mode, with idempotent webhook handling. A booking awaiting payment reuses the `Pending` expiry mechanism.
 - Availability caching with `HybridCache`, invalidated on booking changes.
@@ -537,9 +549,9 @@ No `.csproj` or `Directory.Build.props` may sit where it would pick up the brand
 8. ~~Before Phase 3, merge the Phase 2 branches, check the Docker Compose run end to end, and tag the release.~~ Done
    2026-10-10: pull requests #7 and #8, tag `v0.2`. CI's Compose smoke test now books as a guest and waits for the
    email in Mailpit, and checks the Aspire dashboard is up.
-9. Phase 3 in milestones (#95). 3A (rate limits), 3B (availability caching), 3C (dashboard statistics), and 3D (deposits, with a
-   fake payment provider) built 2026-10-10. Choose the real payment provider (Q-14) before taking real money, and the
-   hosting for 3E.
+9. Phase 3 in milestones (#95). 3A (rate limits), 3B (availability caching), 3C (dashboard statistics), 3D (deposits, with a
+   fake payment provider), and 3E (Azure deployment) built 2026-10-10. To go live: create the Azure account and follow
+   docs/deployment.md § 2. Choose the real payment provider (Q-14) before taking real money. Then tag Phase 3.
 
 ---
 

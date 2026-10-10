@@ -1,0 +1,121 @@
+# Deploys main to Azure once CI passes on it (decision #104), or on demand. Does nothing until infra/setup.ps1 has
+# set the repository's Azure variables and secrets; see docs/deployment.md.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write # Signs in to Azure with OpenID Connect: no Azure password is stored.
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Azure
+    if: >-
+      vars.AZURE_RESOURCE_GROUP != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/rendivo-api
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Rendivo.Api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.COMMIT }}
+            ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy the infrastructure and the new image
+        id: infra
+        run: |
+          outputs=$(az deployment group create \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --template-file infra/main.bicep \
+            --parameters image="$IMAGE:$COMMIT" \
+              sqlAdminPassword="$SQL_ADMIN_PASSWORD" \
+              jwtSigningKey="$JWT_SIGNING_KEY" \
+              outboxPayloadKey="$OUTBOX_PAYLOAD_KEY" \
+              paymentsWebhookSecret="$PAYMENTS_WEBHOOK_SECRET" \
+              smtpHost="${{ vars.SMTP_HOST }}" \
+              smtpUserName="${{ vars.SMTP_USERNAME }}" \
+              smtpPassword="$SMTP_PASSWORD" \
+              emailFrom="${{ vars.EMAIL_FROM || 'Rendivo <no-reply@rendivo.local>' }}" \
+            --query properties.outputs --output json)
+          echo "url=$(jq -r .url.value <<< "$outputs")" >> "$GITHUB_OUTPUT"
+          echo "sql-server=$(jq -r .sqlServerName.value <<< "$outputs")" >> "$GITHUB_OUTPUT"
+          echo "sql-fqdn=$(jq -r .sqlServerFqdn.value <<< "$outputs")" >> "$GITHUB_OUTPUT"
+          echo "sql-login=$(jq -r .sqlAdminLogin.value <<< "$outputs")" >> "$GITHUB_OUTPUT"
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          OUTBOX_PAYLOAD_KEY: ${{ secrets.OUTBOX_PAYLOAD_KEY }}
+          PAYMENTS_WEBHOOK_SECRET: ${{ secrets.PAYMENTS_WEBHOOK_SECRET }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the migrations bundle
+        run: |
+          dotnet tool restore
+          dotnet ef migrations bundle --project src/Rendivo.Infrastructure --startup-project src/Rendivo.Infrastructure \
+            --configuration Release --self-contained --target-runtime linux-x64 --output efbundle --force
+
+      - name: Open the database to this runner
+        run: |
+          runner_ip=$(curl --silent --fail https://api.ipify.org)
+          az sql server firewall-rule create --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --server "${{ steps.infra.outputs.sql-server }}" --name "github-${{ github.run_id }}" \
+            --start-ip-address "$runner_ip" --end-ip-address "$runner_ip" --output none
+
+      # The new revision serves traffic once /health/ready passes, which needs these migrations (decision #32).
+      - name: Apply migrations
+        run: ./efbundle --connection "Server=tcp:${{ steps.infra.outputs.sql-fqdn }},1433;Database=Rendivo;User ID=${{ steps.infra.outputs.sql-login }};Password=$SQL_ADMIN_PASSWORD;Encrypt=True;Connect Timeout=120"
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
+
+      - name: Close the database to this runner
+        if: always() && steps.infra.outputs.sql-server != ''
+        run: |
+          az sql server firewall-rule delete --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --server "${{ steps.infra.outputs.sql-server }}" --name "github-${{ github.run_id }}" --output none || true
+
+      - name: Check the API is ready
+        run: |
+          curl --fail --silent --show-error --retry 30 --retry-delay 10 --retry-all-errors --max-time 120 \
+            "${{ steps.infra.outputs.url }}/health/ready"
+          echo "Deployed: ${{ steps.infra.outputs.url }}/scalar" >> "$GITHUB_STEP_SUMMARY"

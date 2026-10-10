@@ -6,6 +6,7 @@ using Rendivo.Api.Customers;
 using Rendivo.Api.Dashboard;
 using Rendivo.Api.Errors;
 using Rendivo.Api.Health;
+using Rendivo.Api.Hosting;
 using Rendivo.Api.Observability;
 using Rendivo.Api.OpenApi;
 using Rendivo.Api.Payments;
@@ -30,6 +31,7 @@ builder.Services.AddSerilog(
     writeToProviders: true);
 builder.AddRendivoTelemetry();
 
+builder.Services.AddRendivoForwardedHeaders(builder.Configuration);
 builder.Services.AddRendivoProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -49,6 +51,7 @@ if (builder.Environment.IsDevelopment())
 
 var app = builder.Build();
 
+app.UseRendivoForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
