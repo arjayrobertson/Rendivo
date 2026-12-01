@@ -47,6 +47,7 @@ public class DepositTests(SqlServerFixture sqlServer)
     [Trait("Rule", "DEP-002")]
     [Trait("Rule", "DEP-003")]
     [Trait("Rule", "DEP-004")]
+    [Trait("Rule", "DEP-006")]
     public async Task A_guest_booking_is_confirmed_once_its_code_is_entered_and_its_deposit_paid()
     {
         sqlServer.SkipIfUnavailable();
@@ -186,6 +187,7 @@ public class DepositTests(SqlServerFixture sqlServer)
 
     [Fact]
     [Trait("Rule", "DEP-005")]
+    [Trait("Rule", "DEP-006")]
     public async Task A_deposit_is_refunded_when_its_booking_is_cancelled_on_time_and_kept_when_late()
     {
         sqlServer.SkipIfUnavailable();

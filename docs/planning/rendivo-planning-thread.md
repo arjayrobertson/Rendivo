@@ -36,6 +36,7 @@
 | 2026-10-10 | Milestone 3C built: owners' dashboard statistics. Added decision #99. |
 | 2026-10-10 | Milestone 3D built: deposits, with a fake payment provider until a real one is chosen. Added decisions #100–#102. |
 | 2026-10-10 | Milestone 3E built: deployment to Azure on its free allowances, ready for an Azure account. Hosting chosen over moving to PostgreSQL. Added decisions #103–#105. |
+| 2026-12-01 | CI's restore failed on advisories published in November against `System.Security.Cryptography.Pkcs`, which MimeKit and SqlClient bring in. Added decision #106: pin such packages to a patched version. |
 
 ---
 
@@ -166,6 +167,7 @@ When a decision marked **Open** is resolved, update the Decision Log here and th
 | 103 | Hosting | Azure Container Apps (consumption, 0 to 1 replica) and the Azure SQL Database free offer (serverless, paused rather than billed when its allowance runs out), in Southeast Asia, with a monthly budget alert. The image is in GitHub Container Registry, public, and logs are streamed, so no container registry or Log Analytics workspace bills. Chosen over moving to PostgreSQL for free hosts such as Neon and Render: it keeps SQL Server, which the project showcases (section 1), and its tested locking design, at the cost of a card to verify the Azure account. Scaling to zero means cold starts and background work that waits for the next request. | Decided 2026-10-10 |
 | 104 | Deploy pipeline | A workflow runs after CI passes on `main`, or on demand: it pushes the image, applies `infra/main.bicep` with it, and applies migrations with an EF Core migrations bundle while a firewall rule admits the runner (#32). The new revision takes traffic once `/health/ready`, which needs the migrations, passes. GitHub signs in to Azure with OpenID Connect as a Contributor on the resource group only; production secrets are generated once by `infra/setup.ps1` and kept as repository secrets. Until the setup has run, the workflow does nothing. | Decided 2026-10-10 |
 | 105 | Forwarded headers | `ForwardedHeaders:Enabled` reads the client's address from `X-Forwarded-For`, trusting the one address the proxy added, so rate limits (#96) and code send limits (#61) count per visitor behind Azure's ingress rather than per proxy. Off by default: a client reaching the API directly could claim any address. | Decided 2026-10-10 |
+| 106 | Vulnerable dependencies of dependencies | NuGet's audit fails the restore, since warnings are errors, when a package Rendivo uses brings in one with a known vulnerability. Central package management pins such a package (`CentralPackageTransitivePinningEnabled`) to a patched version, listed apart in `Directory.Packages.props` with the advisory, until the packages asking for it ask for a patched one. The first: `System.Security.Cryptography.Pkcs` 10.0.15, which MimeKit and SqlClient ask for at vulnerable versions. Chosen over turning the audit's warnings off, which would hide the next one too, and over referencing the package from a project, which would make it look used. | Decided 2026-12-01 |
 
 ---
 

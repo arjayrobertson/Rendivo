@@ -10,7 +10,8 @@ dental offices, and salons.
 > **Status:** Phases 1 and 2 are built. Phase 1, the core booking MVP: tenancy and identity, services and schedules,
 > availability, booking by owners and staff, and self-booking by customers and guests. Phase 2, reliability and
 > events: an outbox, domain events, appointment history, reminders, account linking, and OpenTelemetry. Phase 3,
-> product polish, has added rate limits, availability caching, an owner dashboard, and deposits. See the [plan](docs/planning/rendivo-planning-thread.md) and the
+> product polish, has added rate limits, availability caching, an owner dashboard, deposits, and deployment to Azure,
+> ready for an Azure account. See the [plan](docs/planning/rendivo-planning-thread.md) and the
 > [specification](docs/specification.md).
 
 ## What works today
